@@ -20,6 +20,7 @@ import {
   Screencast, Pause, Prohibit, Rewind, FastForward, Broadcast
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
+import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
 
 // Injected by scripts/build-ui.mjs from app.json's version, which is the file a release
@@ -744,6 +745,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
       <div className='center onboard'>
         <Wordmark />
         <p className='muted'>Your films, or a friend's. Anywhere.</p>
+        <HomeToPhone />
         <div className='namebox obwhy'>
           <div><FilmStrip size={18} weight='bold' /><span>Plays straight off a computer you or a friend owns: an Umbrel, a NAS, an old desktop.</span></div>
           <div><LockKey size={18} weight='bold' /><span>No account, no cloud copy of the files, and nothing on that machine exposed to the internet.</span></div>
@@ -796,13 +798,19 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
   if (phase === 'whose') {
     return (
       <div className='center onboard'>
-        <Wordmark />
+        {owner ? <Wordmark /> : <h1>Whose films are they?</h1>}
         <p className='muted'>PearCinema plays from a <b>PearCinema server</b>: a computer with the films on it, running the PearCinema host.</p>
         {!owner
           ? (
             <>
-              <button className='primary' onClick={() => setOwner('mine')}>It's mine</button>
-              <button onClick={() => setOwner('friend')}>It's a friend's</button>
+              <button className='obpick lead' onClick={() => setOwner('mine')}>
+                <MineIcon />
+                <span><span className='t'>They're mine</span><span className='s'>My own computer, NAS or Umbrel. I'll set it up.</span></span>
+              </button>
+              <button className='obpick' onClick={() => setOwner('friend')}>
+                <FriendIcon />
+                <span><span className='t'>They're a friend's</span><span className='s'>They run PearCinema and will let my phone in.</span></span>
+              </button>
               {/* THE THIRD HONEST ANSWER. "Whose library is it?" has three, and
                   "none yet" is one of them - which is the position an App Store
                   reviewer is in, and equally anyone who installs the app before
@@ -814,13 +822,13 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
               {onDemo && (
                 <>
                   <div className='obsep' />
-                  <button onClick={onDemo} disabled={demoStarting}>
-                    {demoStarting ? 'Setting up…' : 'I don\'t have one yet'}
+                  <button className='obpick demo' onClick={onDemo} disabled={demoStarting}>
+                    <DemoIcon />
+                    <span>
+                      <span className='t'>{demoStarting ? 'Setting up…' : 'I don\'t have one yet'}</span>
+                      <span className='s'>Watch a few short films that come with the app, so you can look around first.</span>
+                    </span>
                   </button>
-                  <p className='muted sm hint'>
-                    Watch a few short films that come with the app, so you can look around before
-                    you have a library to connect to.
-                  </p>
                 </>
               )}
             </>
@@ -864,6 +872,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
             ? 'Scan the pairing code from their dashboard, or paste the link they sent you.'
             : 'Show the pairing code on the server\'s dashboard and scan it, or paste the link under it.'}
       </p>
+      <ScanCode />
       {error && <div className='error'>{error}</div>}
 
       <button className='primary scanbtn' onClick={scan} disabled={!ready}>
