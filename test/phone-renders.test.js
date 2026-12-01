@@ -1007,7 +1007,7 @@ test('A CODE THAT IS NOT A PAIRING CODE SAYS WHAT TO DO INSTEAD', async (t) => {
   name.dispatchEvent(new win.Event('input', { bubbles: true }))
   await new Promise((r) => setTimeout(r, 40))
   await step(/^Continue$/)
-  await step(/^It's mine$/)
+  await step(/^They're mine/)
   await step(/^Continue$/)
 
   const box = doc.querySelector('input[placeholder^="pear://"]')
@@ -1053,7 +1053,7 @@ test('A HOST THAT NEVER ANSWERS SAYS SO, WITHOUT PRETENDING TO KNOW WHY', async 
   name.dispatchEvent(new win.Event('input', { bubbles: true }))
   await new Promise((r) => setTimeout(r, 40))
   await step(/^Continue$/)
-  await step(/^It's mine$/)
+  await step(/^They're mine/)
   await step(/^Continue$/)
 
   const box = doc.querySelector('input[placeholder^="pear://"]')
