@@ -10,7 +10,7 @@ name: PearCinema
 icon: https://peerloomllc.com/assets/icon-pearcinema.svg
 tagline: Your films and shows, playable anywhere - and shareable with family
 category: media
-version: "1.1.4"
+version: "1.1.5"
 port: 8751
 description: >-
   Watch the films and shows on your Umbrel from anywhere, without exposing your
@@ -93,13 +93,14 @@ gallery:
   - https://peerloomllc.com/assets/gallery-pearcinema-2.jpg
   - https://peerloomllc.com/assets/gallery-pearcinema-3.jpg
 releaseNotes: |-
+  PearCinema 1.1.5
   New Features
-  • Leave trailers and disc scraps out of your library. Each library now has a minimum length, chosen on the dashboard, and shorter videos are left out. Nothing on your drive is touched, and a button lists everything left out with its length. Files whose length cannot be read count as short, which is what catches the leftover pieces of a ripped disc.
-  Improvements
-  • Films now fill the whole screen on phones and tablets. The clock and the on-screen buttons move out of the way while a film plays, and the picture reaches every edge instead of sitting below a black band. Swipe in from an edge to get the buttons back, and everything returns the moment you close the film.
-  Security
-  • A show's poster can no longer be fetched by somebody who is not allowed to see that show. Series and season posters were not checked the way film posters were, so a person whose access had been narrowed could still load one they had seen before. The image only, never the film.
-  • A web page you visit can no longer reach the dashboard running on your own machine. The desktop app leaves its dashboard without a password because it only listens to your own computer, but nothing checked which site a request came from. Now it does, and setups with a password are unchanged.
+  - Setup now walks you through with pictures: a welcome, a choice of whose films you're connecting to and a picture of how to pair your phone with the computer.
+  - The desktop app now tells you when a new version of PearCinema is out. You'll see it in the tray menu and as a banner on the dashboard, with a link to download it.
+  Bug Fixes
+  - Fixed the iPhone app closing as soon as it opened on iOS 27.
+  Changes
+  - On iPhone and iPad, films can no longer be saved for offline viewing. Streaming works as before. Android is unchanged.
 path: ""
 defaultUsername: ""
 # umbrelOS replaces defaultPassword with the derived value when this is set - it is
