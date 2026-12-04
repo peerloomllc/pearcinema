@@ -62,7 +62,7 @@
           }
         }
       },
-      "buildNumber": "18"
+      "buildNumber": "19"
     },
     "plugins": [
       "./plugins/with-ios-pod-deployment-target",
