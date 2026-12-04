@@ -1105,9 +1105,14 @@ elif [ ! -f "$REPO_ROOT/android/app/build.gradle" ]; then
 else
   echo "==> Native project: android/ is already generated, leaving it alone."
 fi
-if $PUBLISH_APP_STORE && [ ! -f "$XCODE_PROJECT" ]; then
-  echo "==> ios/ is missing - running expo prebuild -p ios..."
-  npx expo prebuild -p ios
+# ios/ IS PREBUILT ON EVERY APP STORE RELEASE, absent or not. Leaving an existing ios/
+# alone shipped 1.1.5 (18) without plugins/with-ios-scene-lifecycle: the tree predated
+# the plugin, so the build had no UIApplicationSceneManifest and iOS 27 killed it at
+# launch, and App Review rejected it on 2026-12-04. Still without --clean, so the files
+# are re-patched in place and ios/Pods survives. ios-appstore.sh checks the result.
+if $PUBLISH_APP_STORE; then
+  echo "==> Regenerating ios/ from app.json and plugins/ (expo prebuild -p ios)..."
+  npx expo prebuild -p ios --no-install
 fi
 
 # ---------------------------------------------------------------------------

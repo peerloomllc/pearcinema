@@ -63,6 +63,21 @@ if [ ! -f "$REPO_ROOT/${XCODE_WORKSPACE}" ] && [ ! -d "$REPO_ROOT/${XCODE_WORKSP
   exit 1
 fi
 
+# THE iOS 27 LAUNCH FIX MUST BE IN THE PROJECT. Without a UIApplicationSceneManifest an app
+# built with the iOS 27 SDK is killed at launch (plugins/with-ios-scene-lifecycle.js). 1.1.5
+# (18) went to App Review from an ios/ generated before that plugin existed and was rejected
+# for crashing on launch. Checked against the generated files, since a stale ios/ is the
+# failure: app.json and plugins/ were right all along.
+_ios_dir="$REPO_ROOT/$(dirname "${XCODE_WORKSPACE}")"
+_info_plist="$(find "$_ios_dir" -maxdepth 2 -name Info.plist -path "*/${APP_NAME:-PearCinema}/*" | head -1)"
+if [ -z "$_info_plist" ] || ! grep -q UIApplicationSceneManifest "$_info_plist" \
+   || ! grep -q 'with-ios-scene-lifecycle' "$(dirname "$_info_plist")/AppDelegate.swift"; then
+  echo "Error: ios/ has no scene life cycle (UIApplicationSceneManifest + SceneDelegate)." >&2
+  echo "  This build would crash at launch on iOS 27. ios/ is older than" >&2
+  echo "  plugins/with-ios-scene-lifecycle.js: run \`npx expo prebuild -p ios\` and sync again." >&2
+  exit 1
+fi
+
 # ── Determine upload method ─────────────────────────────────────────────────
 # Prefer asc CLI (API key auth), fall back to altool (app-specific password)
 USE_ASC=false
