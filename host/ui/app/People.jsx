@@ -321,7 +321,9 @@ export function FolderPicker ({ picked, onChange, who, prompt = null }) {
     setRoots(res.roots || [])
     if (root) setKids(k => ({ ...k, [keyOf(root, rel)]: res.folders || [] }))
   }
-  if (roots === null && supported) load()
+  useEffect(() => {
+    if (roots === null && supported) load()
+  }, [])
 
   // WHAT IS ALREADY CHOSEN HAS TO BE VISIBLE. A person narrowed to `Movies/HD-DVDs` and
   // `TV Shows/Frasier` opened this window on two unticked roots, because their ticks are

@@ -250,7 +250,8 @@ function clearRevoked (libraryId) {
 const relayedLibs = new Set()
 
 function libraryForId (id) {
-  return owners.get(String(id)) || H.activeHost(hostsState)?.libraryId || null
+  const s = String(id)
+  return owners.get(s) || cache.get(s)?.library || H.activeHost(hostsState)?.libraryId || null
 }
 
 function relayedForId (id) {
@@ -511,6 +512,10 @@ async function connectedLib (libraryId) {
     if (slot.client) { try { await slot.client.close() } catch {} }
     const c = new Client({ protocol, keyPair, log: (m, d) => log(m, d), relayThrough: relayPolicy })
     await c.connect({ hostKey: z32.decode(row.hostKey), libraryId: row.libraryId })
+    if (!hostRow(libraryId) || revokedLibs.has(libraryId) || hostConns.get(libraryId) !== slot) {
+      try { await c.close() } catch {}
+      throw new Error(revokedLibs.has(libraryId) ? 'this library is no longer shared with you' : 'not paired with that library')
+    }
     // A dial that lands is a grant that exists: whatever this library said last time, it
     // is taking us now. Nothing else clears a revoke, and nothing else should.
     clearRevoked(libraryId)
@@ -563,6 +568,7 @@ async function connectedLib (libraryId) {
       }
     }
     c.conn.once('close', () => {
+      if (hostConns.get(libraryId)?.client !== c) return
       // Fold in this connection's last stretch BEFORE forgetting it was relayed - a film
       // ending is exactly when the biggest uncounted delta exists.
       try { sampleRelayUsage() } catch {}
@@ -732,9 +738,15 @@ async function fetchCatalog (c, libraryId) {
   return { libraryId, movies, series, episodes }
 }
 
+let buildPending = null
 async function buildMerged (reason, only = null) {
   if (!mergedOn()) return
-  if (buildFlight) return buildFlight
+  if (buildFlight) {
+    buildPending = buildPending
+      ? { reason, only: buildPending.only === only ? only : null }
+      : { reason, only }
+    return buildFlight
+  }
   buildFlight = (async () => {
     const cats = []
     // ONE LIBRARY CHANGED ITS MIND, so only that one is re-read and the rest are the
@@ -748,7 +760,7 @@ async function buildMerged (reason, only = null) {
     const reusable = !!(only && lastCatalogs.has(only))
     if (reusable) {
       for (const h of hostsState.hosts) {
-        if (h.libraryId !== only && lastCatalogs.has(h.libraryId)) cats.push(lastCatalogs.get(h.libraryId))
+        if (h.libraryId !== only && !revokedLibs.has(h.libraryId) && lastCatalogs.has(h.libraryId)) cats.push(lastCatalogs.get(h.libraryId))
       }
     }
     await Promise.all(hostsState.hosts.filter((h) => !reusable || h.libraryId === only).map(async (h) => {
@@ -763,15 +775,24 @@ async function buildMerged (reason, only = null) {
         log('merged:host-absent', { library: h.libraryName, err: e.message })
       }
     }))
-    if (!cats.length) return
-    adoptCatalogs(cats)
+    const valid = new Set(hostsState.hosts.filter((h) => !revokedLibs.has(h.libraryId)).map((h) => h.libraryId))
+    const liveCats = cats.filter((c) => valid.has(c.libraryId))
+    if (!liveCats.length && reason !== 'access-revoked' && reason !== 'removed') return
+    adoptCatalogs(liveCats)
     try {
       fs.mkdirSync(MERGED_DIR, { recursive: true })
-      fs.writeFileSync(CATALOGS_FILE, JSON.stringify(cats))
+      fs.writeFileSync(CATALOGS_FILE, JSON.stringify(liveCats))
     } catch {}
-    log('merged:built', { reason, only: only || undefined, reused: only ? reusable : undefined, hosts: cats.length, movies: mergedIndex.movies.length, series: mergedIndex.series.length, episodes: mergedIndex.episodes.length })
+    log('merged:built', { reason, only: only || undefined, reused: only ? reusable : undefined, hosts: liveCats.length, movies: mergedIndex.movies.length, series: mergedIndex.series.length, episodes: mergedIndex.episodes.length })
     emit('merged:changed', { reason })
-  })().finally(() => { buildFlight = null })
+  })().finally(() => {
+    buildFlight = null
+    if (buildPending) {
+      const next = buildPending
+      buildPending = null
+      buildMerged(next.reason, next.only).catch((e) => log('merged:build-failed', { err: e.message }))
+    }
+  })
   return buildFlight
 }
 
@@ -1044,72 +1065,82 @@ async function startDownload (itemId) {
     return { ok: true, already: true }
   }
   if (downloads.has(itemId)) return { ok: true, running: true }
-  // Downloads pick a copy the way play does (phase 3): the bytes come from the
-  // best copy for this device, but they are STORED under the id the UI asked
-  // for - the download list, the cache check in stream.url and the pin all
-  // speak that id, and the shim serves a cache hit by id alone.
-  const srcId = pickCopyId(itemId)
-  const c = await clientForId(srcId)
+  let aborted = false
+  downloads.set(itemId, { cancel: () => { aborted = true }, got: () => 0, size: 0 })
+  try {
+    // Downloads pick a copy the way play does (phase 3): the bytes come from the
+    // best copy for this device, but they are STORED under the id the UI asked
+    // for - the download list, the cache check in stream.url and the pin all
+    // speak that id, and the shim serves a cache hit by id alone.
+    const srcId = pickCopyId(itemId)
+    const c = await clientForId(srcId)
+    if (aborted) { downloads.delete(itemId); return { ok: true, cancelled: true } }
 
-  // A download over a relay is refused rather than degraded or waved through - the rule
-  // and its wording live in src/relay.js. The check is here rather than in the UI because
-  // every path into a download (the button, a retry, a queued item that resumes on
-  // reconnect) has to hit the same rule, and only the worklet knows how this library's
-  // connection was made.
-  const dl = relay.relayDownloadDecision({ relayed: relayedForId(srcId) })
-  if (dl.action === 'refuse') {
-    log('download:refused-relayed', { itemId, srcId })
-    const e = new Error(dl.message)
-    e.code = 'ERELAYED'
+    // A download over a relay is refused rather than degraded or waved through - the rule
+    // and its wording live in src/relay.js. The check is here rather than in the UI because
+    // every path into a download (the button, a retry, a queued item that resumes on
+    // reconnect) has to hit the same rule, and only the worklet knows how this library's
+    // connection was made.
+    const dl = relay.relayDownloadDecision({ relayed: relayedForId(srcId) })
+    if (dl.action === 'refuse') {
+      log('download:refused-relayed', { itemId, srcId })
+      const e = new Error(dl.message)
+      e.code = 'ERELAYED'
+      throw e
+    }
+
+    const item = await c.get({ id: srcId })
+    if (aborted) { downloads.delete(itemId); return { ok: true, cancelled: true } }
+    const size = item?.media?.size
+    if (!size) throw new Error('this one cannot be downloaded')
+    const dlMeta = readDlMeta()
+    dlMeta[itemId] = { title: item.title || '', year: item.year || null, part: item.part || null, runtime: item.runtime || null }
+    writeDlMeta(dlMeta)
+    const mime = CONTAINER_MIME[String(item?.media?.container || '').toLowerCase()] || 'video/mp4'
+    // The cache tags the film with the library the bytes CAME from, which in
+    // merged mode is the picked copy's host, not whichever library is active.
+    const active = { libraryId: owners.get(srcId) || H.activeHost(hostsState)?.libraryId || null }
+
+    // THE HOST DECIDES for downloads exactly as for playback: the same declared
+    // capabilities, the same decide(). A transcode verdict - the file busts the
+    // data-saver budget, or this device cannot decode it at all - means the
+    // download is the CONVERTED film, which is also the only version the phone
+    // could have played offline.
+    const verdict = await c.request('media.decide', { itemId: srcId, capabilities: capsForDownload(srcId) }).catch(() => null)
+    if (aborted) { downloads.delete(itemId); return { ok: true, cancelled: true } }
+    if (verdict?.mode === 'transcode') return startExportDownload({ c, itemId, srcId, item, active })
+    const sink = cache.createSink(itemId, { mime, size, library: active?.libraryId || null, pinned: true })
+    let got = 0
+    let lastEmit = 0
+    const p = c.streamTo({ itemId: srcId, offset: 0, length: size }, (chunk) => {
+      got += chunk.length
+      sink.write(chunk)
+      if (got - lastEmit > 16 * 1024 * 1024 || got === size) {
+        lastEmit = got
+        emit('download:progress', { itemId, got, size })
+      }
+    })
+    downloads.set(itemId, { cancel: () => p.cancel?.(), got: () => got, size })
+    p.then(async (out) => {
+      downloads.delete(itemId)
+      if (out?.cancelled) {
+        sink.abort()
+        emit('download:failed', { itemId, reason: 'cancelled' })
+        return
+      }
+      const stored = await sink.commit()
+      emit(stored ? 'download:done' : 'download:failed', { itemId, reason: stored ? undefined : 'incomplete' })
+    }).catch((e) => {
+      downloads.delete(itemId)
+      sink.abort()
+      emit('download:failed', { itemId, reason: e.message })
+    })
+    emit('download:progress', { itemId, got: 0, size })
+    return { ok: true }
+  } catch (e) {
+    downloads.delete(itemId)
     throw e
   }
-
-  const item = await c.get({ id: srcId })
-  const size = item?.media?.size
-  if (!size) throw new Error('this one cannot be downloaded')
-  const dlMeta = readDlMeta()
-  dlMeta[itemId] = { title: item.title || '', year: item.year || null, part: item.part || null, runtime: item.runtime || null }
-  writeDlMeta(dlMeta)
-  const mime = CONTAINER_MIME[String(item?.media?.container || '').toLowerCase()] || 'video/mp4'
-  // The cache tags the film with the library the bytes CAME from, which in
-  // merged mode is the picked copy's host, not whichever library is active.
-  const active = { libraryId: owners.get(srcId) || H.activeHost(hostsState)?.libraryId || null }
-
-  // THE HOST DECIDES for downloads exactly as for playback: the same declared
-  // capabilities, the same decide(). A transcode verdict - the file busts the
-  // data-saver budget, or this device cannot decode it at all - means the
-  // download is the CONVERTED film, which is also the only version the phone
-  // could have played offline.
-  const verdict = await c.request('media.decide', { itemId: srcId, capabilities: capsForDownload(srcId) }).catch(() => null)
-  if (verdict?.mode === 'transcode') return startExportDownload({ c, itemId, srcId, item, active })
-  const sink = cache.createSink(itemId, { mime, size, library: active?.libraryId || null, pinned: true })
-  let got = 0
-  let lastEmit = 0
-  const p = c.streamTo({ itemId: srcId, offset: 0, length: size }, (chunk) => {
-    got += chunk.length
-    sink.write(chunk)
-    if (got - lastEmit > 16 * 1024 * 1024 || got === size) {
-      lastEmit = got
-      emit('download:progress', { itemId, got, size })
-    }
-  })
-  downloads.set(itemId, { cancel: () => p.cancel?.(), got: () => got, size })
-  p.then(async (out) => {
-    downloads.delete(itemId)
-    if (out?.cancelled) {
-      sink.abort()
-      emit('download:failed', { itemId, reason: 'cancelled' })
-      return
-    }
-    const stored = await sink.commit()
-    emit(stored ? 'download:done' : 'download:failed', { itemId, reason: stored ? undefined : 'incomplete' })
-  }).catch((e) => {
-    downloads.delete(itemId)
-    sink.abort()
-    emit('download:failed', { itemId, reason: e.message })
-  })
-  emit('download:progress', { itemId, got: 0, size })
-  return { ok: true }
 }
 
 // The converted-download path: one media.export call streamed whole into the
@@ -1260,6 +1291,7 @@ const shim = createAudioShim({
       res.on('close', () => { dead = true })
       try {
         const c = await clientForId(itemId)
+        if (dead) return true
         res.writeHead(200, { 'content-type': 'video/mp4', 'cache-control': 'no-store' })
         await c.request('media.init', { itemId, capabilities: capsFor(itemId) }, {
           stream: true,
@@ -1290,6 +1322,7 @@ const shim = createAudioShim({
       res.on('close', () => { dead = true; try { cancelSeg?.() } catch {} })
       try {
         const c = await clientForId(itemId)
+        if (dead) return true
         res.writeHead(200, { 'content-type': fragmented ? 'video/mp4' : 'video/mp2t', 'cache-control': 'no-store' })
         const p = c.request('media.segment', { itemId, seq, capabilities: capsFor(itemId) }, {
           stream: true,
@@ -1300,6 +1333,7 @@ const shim = createAudioShim({
           }
         })
         cancelSeg = p.cancel || null
+        if (dead) { try { cancelSeg?.() } catch {}; return true }
         await p
         cancelSeg = null
         if (!dead) { try { res.end() } catch {} }
@@ -1330,6 +1364,7 @@ const shim = createAudioShim({
   page: () => uiPage || '<!doctype html><title>PearCinema</title>starting…'
 })
 let shimPort = null
+let shimError = null
 
 // --- the method table -------------------------------------------------------
 
@@ -1337,6 +1372,7 @@ let shimPort = null
 const methods = {
   // The shell hands the WebView's HTML over at boot; the shim serves it at /.
   'ui.page': async ({ html }) => {
+    if (shimError) throw shimError
     uiPage = String(html || '')
     return { ok: true, port: shimPort }
   },
@@ -1557,10 +1593,10 @@ const methods = {
     const leaving = hostsState.hosts.find((h) => h.hostKey === hostKey)
     if (leaving) {
       try {
-        const c = await connected()
-        if (z32.encode(c.hostKey) === hostKey || b4a.equals(c.hostKey, z32.decode(hostKey))) {
+        await raced((async () => {
+          const c = await connectedLib(leaving.libraryId)
           await c.deviceLeave().catch(() => {})
-        }
+        })(), FAN_TIMEOUT_MS)
       } catch {}
     }
     // removeHost returns { file, removed } - the file is the new state, and
@@ -1574,6 +1610,7 @@ const methods = {
     // guessed at: art stored before this shipped has no library and stays until the LRU
     // reaches it.
     if (leaving?.libraryId) {
+      lastCatalogs.delete(leaving.libraryId)
       try {
         const { removed, bytes, untagged } = artStore.removeLibrary(leaving.libraryId)
         log('art:reclaimed', { libraryId: leaving.libraryId, removed, bytes, untagged })
@@ -1585,7 +1622,13 @@ const methods = {
     // The removed host's connection dies with its row, and the merged index
     // must stop offering its items.
     closeAllConns()
-    buildSoon('removed')
+    if (mergedOn()) {
+      buildSoon('removed')
+    } else {
+      lastCatalogs = new Map()
+      adoptCatalogs([])
+      try { fs.unlinkSync(CATALOGS_FILE) } catch {}
+    }
     emit('hosts:changed', {})
     return { ok: true }
   },
@@ -1613,10 +1656,10 @@ const methods = {
     if (demoMode()) return { items: [] }
     const out = []
     const lost = new Set()
-    for (const libraryId of connectedLibs()) {
+    await Promise.all(connectedLibs().map(async (libraryId) => {
       try {
-        const stats = await (await connectedLib(libraryId)).stats()
-        if (!stats?.sourceError) continue
+        const stats = await raced((async () => (await connectedLib(libraryId)).stats())(), FAN_TIMEOUT_MS)
+        if (!stats?.sourceError) return
         lost.add(libraryId)
         out.push({
           libraryId,
@@ -1628,7 +1671,7 @@ const methods = {
         // already shows as a library that is offline. Saying its drive is missing
         // would be inventing a reason.
       }
-    }
+    }))
     // The copy picker reads this on the way into every playback, so the answer is
     // recorded rather than only reported.
     lostSources = lost
@@ -2257,7 +2300,7 @@ const methods = {
 // --- IPC loop ---------------------------------------------------------------
 
 let buf = ''
-BareKit.IPC.on('data', async (data) => {
+BareKit.IPC.on('data', (data) => {
   buf += b4a.toString(data)
   const lines = buf.split('\n')
   buf = lines.pop()
@@ -2277,13 +2320,13 @@ BareKit.IPC.on('data', async (data) => {
       continue
     }
 
-    try {
-      const result = await fn(msg.args || {})
-      send({ id: msg.id, result })
-    } catch (e) {
-      log('method:failed', { method: msg.method, err: e.message })
-      send({ id: msg.id, error: e.message })
-    }
+    Promise.resolve().then(() => fn(msg.args || {})).then(
+      (result) => send({ id: msg.id, result }),
+      (e) => {
+        log('method:failed', { method: msg.method, err: e.message })
+        send({ id: msg.id, error: e.message })
+      }
+    )
   }
 })
 
@@ -2293,7 +2336,10 @@ BareKit.IPC.on('data', async (data) => {
 shim.listen().then((port) => {
   shimPort = port
   emit('shim:ready', { port })
-}).catch((e) => log('shim:failed', { err: e.message }))
+}).catch((e) => {
+  shimError = e
+  log('shim:failed', { err: e.message })
+})
 
 // The blend refreshes itself at boot: the cold cache above painted instantly,
 // this fetches what changed overnight. A single-host install no-ops.
@@ -2307,6 +2353,18 @@ const relayMeter = setInterval(() => {
   try { sampleRelayUsage() } catch (e) { log('relay:usage-failed', { err: e.message }) }
 }, 30000)
 if (relayMeter.unref) relayMeter.unref()
+
+if (typeof Bare !== 'undefined' && Bare.on) {
+  Bare.on('teardown', () => {
+    clearInterval(relayMeter)
+    clearTimeout(buildTimer)
+    try { sampleRelayUsage() } catch {}
+    for (const dl of downloads.values()) { try { dl.cancel?.() } catch {} }
+    downloads.clear()
+    closeAllConns()
+    try { shim.close?.() } catch {}
+  })
+}
 
 log('worklet:loaded', { platform: PLATFORM })
 emit('ready', {})

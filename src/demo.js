@@ -563,8 +563,12 @@ function serveDemoFile ({ file, req, res, mime = 'video/mp4', log = () => {} }) 
   if (head.status === 416 || req.method === 'HEAD') { res.end(); return true }
 
   const rs = fs.createReadStream(file, { start: head.start, end: head.end })
-  rs.on('data', (c) => { if (res.write(c) === false) { rs.pause(); res.once('drain', () => rs.resume()) } })
-  rs.on('end', () => res.end())
+  res.on?.('close', () => { try { rs.destroy() } catch {} })
+  rs.on('data', (c) => {
+    if (res.destroyed) { try { rs.destroy() } catch {}; return }
+    if (res.write(c) === false) { rs.pause(); res.once('drain', () => rs.resume()) }
+  })
+  rs.on('end', () => { if (!res.destroyed) res.end() })
   rs.on('error', (err) => {
     log('demo:read-failed', { file, err: err?.message })
     try { res.destroy() } catch {}

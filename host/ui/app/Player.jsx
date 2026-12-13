@@ -262,8 +262,11 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
   // counts as finished, and what to do with a position past the end of a file that has
   // been re-encoded since. None of that is decided here, because the phone will need
   // the same answers and two copies of the rule is one copy that drifts.
+  const atRef = useRef(at)
+  atRef.current = at
+
   const savePosition = async (ended = false) => {
-    const ms = Math.round(at * 1000)
+    const ms = Math.round(atRef.current * 1000)
     if (!ended && Math.abs(ms - wrote.current) < 5000) return
     wrote.current = ms
     const res = await api('/api/watch/position', { itemId: item.id, positionMs: ms, ended })
@@ -274,12 +277,10 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
     const t = setInterval(() => { if (!video.current?.paused) savePosition() }, 15000)
     return () => {
       clearInterval(t)
-      // The last write, on the way out. `at` is captured by this closure at teardown,
-      // which is the number the viewer actually stopped on.
-      const ms = Math.round(at * 1000)
+      const ms = Math.round(atRef.current * 1000)
       if (ms > 0) api('/api/watch/position', { itemId: item.id, positionMs: ms })
     }
-  }, [item.id, at])
+  }, [item.id])
 
   const markWatched = async (on) => {
     setSeen(on)

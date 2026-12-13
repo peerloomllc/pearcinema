@@ -73,6 +73,7 @@ export default function Pair ({ state, reload, onClose }) {
   // QR has to come back for it rather than silently opening a second one.
   useEffect(() => {
     if (state.pairing?.open && !win) {
+      before.current = new Map((state.devices || []).map(d => [d.deviceKey, sig(d)]))
       setWin({
         link: state.pairing.link,
         svg: state.pairing.svg,
@@ -108,7 +109,7 @@ export default function Pair ({ state, reload, onClose }) {
         setOutcome({ ok: true, label, owner: win.owner || fresh.scope === 'owner' })
         reload()
         setTimeout(onClose, 2200)
-      } else if (st.pairing === false) {
+      } else if (!st.pairing?.open) {
         // The window ended with nobody through it. Do NOT close on its own: somebody
         // is standing there and needs a fresh code, not a modal that vanishes.
         done = true

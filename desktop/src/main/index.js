@@ -82,7 +82,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', openDashboard)
-  app.whenReady().then(main)
+  app.whenReady().then(main).catch((e) => {
+    dialog.showErrorBox('PearCinema could not start', String(e?.message || e))
+    app.quit()
+  })
 }
 
 async function main () {
@@ -246,7 +249,23 @@ function refreshMenu () {
   // tell those apart will eventually quit expecting one and get the other.
   const ownership = serviceOwned
     ? [{ label: 'Host: running as a background service', enabled: false },
-        { label: 'Stop the background service…', click: () => { uninstallService(); app.quit() } },
+        {
+          label: 'Stop the background service…',
+          click: () => {
+            if (process.platform === 'darwin') {
+              dialog.showMessageBox({
+                type: 'info',
+                title: 'Stop the background service',
+                message: 'The macOS background service needs administrator rights to stop.',
+                detail: `Run this in Terminal:\n\nsudo "${process.execPath}" --uninstall-service`
+              })
+              return
+            }
+            const code = uninstallService()
+            if (code === 0) app.quit()
+            else dialog.showErrorBox('Could not stop the background service', 'Run PearCinema with --uninstall-service from a terminal.')
+          }
+        },
         { type: 'separator' }]
     : []
 
@@ -269,12 +288,16 @@ function refreshMenu () {
 // service). Only an explicit Quit / app.quit() ends it - handled by before-quit.
 app.on('window-all-closed', () => { /* stay alive in the tray */ })
 
+let closing = false
 app.on('before-quit', async (e) => {
+  if (closing) { e.preventDefault(); return }
   if (!host && !dashboard) return // already torn down; let the quit proceed
   e.preventDefault()
+  closing = true
   const d = dashboard, h = host
   host = dashboard = null
   try { await d?.close() } catch {}
   try { await h?.close() } catch {}
+  closing = false
   app.quit()
 })

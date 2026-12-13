@@ -362,7 +362,7 @@ class CastSessions {
 
     try {
       const url = new URL(req.url, 'http://127.0.0.1')
-      const m = /^\/v\/([A-Za-z0-9_-]+)(?:\/(index\.m3u8|\d+\.ts))?$/.exec(url.pathname)
+      const m = /^\/v\/([A-Za-z0-9_-]+)(?:\/(index\.m3u8|init\.mp4|\d+\.(?:ts|m4s)))?$/.exec(url.pathname)
       if (!m) return deny(404)
       if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405)
 
@@ -390,7 +390,8 @@ class CastSessions {
 
       const sub = m[2] || null
       if (sub === 'index.m3u8') return this._servePlaylist(req, res, entry, deny)
-      if (sub) return this._serveSegment(req, res, entry, Number(sub.slice(0, -3)), deny)
+      if (sub === 'init.mp4') return this._serveInit(req, res, entry, deny)
+      if (sub) return this._serveSegment(req, res, entry, Number(sub.replace(/\.(?:ts|m4s)$/, '')), sub.endsWith('.m4s'), deny)
       if (entry.mode === 'direct') return this._serveDirect(req, res, entry, deny)
       return this._serveGenerated(req, res, entry, deny)
     } catch (e) {
@@ -468,7 +469,7 @@ class CastSessions {
       const kept = []
       let dropped = 0
       for (let i = 0; i < lines.length; i++) {
-        const seg = /^(\d+)\.ts$/.exec(lines[i])
+        const seg = /^(\d+)\.(?:ts|m4s)$/.exec(lines[i])
         if (seg && Number(seg[1]) < skip) {
           // The EXTINF line above this segment goes with it.
           if (kept.length && kept[kept.length - 1].startsWith('#EXTINF')) kept.pop()
@@ -501,7 +502,25 @@ class CastSessions {
     res.end(body)
   }
 
-  async _serveSegment (req, res, entry, seq, deny) {
+  async _serveInit (req, res, entry, deny) {
+    if (!this.media.init) return deny(404)
+    let session
+    try {
+      session = await this.media.init({ itemId: entry.itemId, capabilities: entry.caps || CAST_CAPS })
+    } catch (e) {
+      if (e.code === 'BUSY') return deny(503)
+      throw e
+    }
+    if (!session) return deny(404)
+
+    res.writeHead(200, { 'content-type': 'video/mp4', 'cache-control': 'no-store' })
+    if (req.method === 'HEAD') { session.kill(); return res.end() }
+    res.on('close', () => session.kill())
+    session.stdout.on('error', () => session.kill())
+    session.stdout.pipe(res)
+  }
+
+  async _serveSegment (req, res, entry, seq, isM4s, deny) {
     let session
     try {
       session = await this.media.segment({ itemId: entry.itemId, seq, capabilities: entry.caps || CAST_CAPS })
@@ -511,7 +530,7 @@ class CastSessions {
     }
     if (!session) return deny(404)
 
-    res.writeHead(200, { 'content-type': 'video/mp2t', 'cache-control': 'no-store' })
+    res.writeHead(200, { 'content-type': isM4s ? 'video/iso.segment' : 'video/mp2t', 'cache-control': 'no-store' })
     if (req.method === 'HEAD') { session.kill(); return res.end() }
     // The per-segment ffmpeg dies with its reader, same as every generated
     // path - a receiver seeking away must free the engine slot at the seek.
@@ -569,7 +588,7 @@ class CastSessions {
   async _serveGenerated (req, res, entry, deny) {
     let out
     try {
-      out = await this.media.openRemux({ itemId: entry.itemId, at: entry.at, capabilities: CAST_CAPS })
+      out = await this.media.openRemux({ itemId: entry.itemId, at: entry.at, capabilities: entry.caps || CAST_CAPS })
     } catch (e) {
       if (e.code === 'BUSY') return deny(503)
       throw e
@@ -980,52 +999,58 @@ class CastSessions {
   }
 
   async _poll () {
-    for (const [deviceKey, set] of [...this.byDevice.entries()]) {
-      for (const [entityId, row] of [...set.entries()]) {
-        let state
-        try {
-          state = await this.speakers.getState(entityId)
-        } catch {
-          continue // HA blipped; try again next tick rather than ending the cast
-        }
-        if (!state) continue
-
-        if (state.state === 'playing' || state.state === 'paused') {
-          if (state.state === 'playing') row.sawPlaying = true
-          if (this.report && row.sawPlaying && Date.now() - row.lastReportAt >= REPORT_MS) {
-            const positionMs = this._positionMs(row, state)
-            if (positionMs !== null && positionMs > 0) {
-              this.report({ deviceKey, itemId: row.itemId, positionMs }).catch(() => {})
-              row.lastReportAt = Date.now()
-            }
+    if (this._polling) return
+    this._polling = true
+    try {
+      for (const [deviceKey, set] of [...this.byDevice.entries()]) {
+        for (const [entityId, row] of [...set.entries()]) {
+          let state
+          try {
+            state = await this.speakers.getState(entityId)
+          } catch {
+            continue // HA blipped; try again next tick rather than ending the cast
           }
-          continue
-        }
+          if (!state || set.get(entityId) !== row) continue
 
-        // `sawPlaying` guards the startup race: an entity is still 'idle' for
-        // a beat after play_media returns. 'unavailable' means HA or the
-        // device went away - the end of the cast, not something to retry.
-        const ended = row.sawPlaying && (state.state === 'idle' || state.state === 'off' ||
-          state.state === 'standby' || state.state === 'unavailable')
-        if (!ended) continue
+          if (state.state === 'playing' || state.state === 'paused') {
+            if (state.state === 'playing') row.sawPlaying = true
+            if (this.report && row.sawPlaying && Date.now() - row.lastReportAt >= REPORT_MS) {
+              const positionMs = this._positionMs(row, state)
+              if (positionMs !== null && positionMs > 0) {
+                this.report({ deviceKey, itemId: row.itemId, positionMs }).catch(() => {})
+                row.lastReportAt = Date.now()
+              }
+            }
+            continue
+          }
 
-        this.tokens.delete(row.token)
-        set.delete(entityId)
-        if (!set.size) this.byDevice.delete(deviceKey)
-        this.log('cast:ended', { device: String(deviceKey).slice(0, 8), entityId, state: state.state })
+          // `sawPlaying` guards the startup race: an entity is still 'idle' for
+          // a beat after play_media returns. 'unavailable' means HA or the
+          // device went away - the end of the cast, not something to retry.
+          const ended = row.sawPlaying && (state.state === 'idle' || state.state === 'off' ||
+            state.state === 'standby' || state.state === 'unavailable')
+          if (!ended) continue
 
-        // An idle television reports no position, so the credits moment is
-        // the one write we make on trust: the film RAN OUT, which is what
-        // ended means to watch state.
-        if (this.report) {
-          this.report({ deviceKey, itemId: row.itemId, positionMs: null, ended: true }).catch(() => {})
-        }
-        if (this.presence) {
-          this.presence.notify(deviceKey, 'cast:ended', { entityId, itemId: row.itemId })
+          this.tokens.delete(row.token)
+          set.delete(entityId)
+          if (!set.size) this.byDevice.delete(deviceKey)
+          this.log('cast:ended', { device: String(deviceKey).slice(0, 8), entityId, state: state.state })
+
+          // An idle television reports no position, so the credits moment is
+          // the one write we make on trust: the film RAN OUT, which is what
+          // ended means to watch state.
+          if (this.report) {
+            this.report({ deviceKey, itemId: row.itemId, positionMs: null, ended: true }).catch(() => {})
+          }
+          if (this.presence) {
+            this.presence.notify(deviceKey, 'cast:ended', { entityId, itemId: row.itemId })
+          }
         }
       }
+      if (!this.byDevice.size) this._stopPolling()
+    } finally {
+      this._polling = false
     }
-    if (!this.byDevice.size) this._stopPolling()
   }
 }
 
