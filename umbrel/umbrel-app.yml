@@ -10,7 +10,7 @@ name: PearCinema
 icon: https://peerloomllc.com/assets/icon-pearcinema.svg
 tagline: Your films and shows, playable anywhere - and shareable with family
 category: media
-version: "1.1.5"
+version: "1.1.6"
 port: 8751
 description: >-
   Watch the films and shows on your Umbrel from anywhere, without exposing your
@@ -93,14 +93,33 @@ gallery:
   - https://peerloomllc.com/assets/gallery-pearcinema-2.jpg
   - https://peerloomllc.com/assets/gallery-pearcinema-3.jpg
 releaseNotes: |-
-  PearCinema 1.1.5
-  New Features
-  - Setup now walks you through with pictures: a welcome, a choice of whose films you're connecting to and a picture of how to pair your phone with the computer.
-  - The desktop app now tells you when a new version of PearCinema is out. You'll see it in the tray menu and as a banner on the dashboard, with a link to download it.
-  Bug Fixes
-  - Fixed the iPhone app closing as soon as it opened on iOS 27.
-  Changes
-  - On iPhone and iPad, films can no longer be saved for offline viewing. Streaming works as before. Android is unchanged.
+  Improvements:
+  - Smoother library browsing and search on mobile, with faster switches between tabs, filters and searches that no longer flicker back to older results.
+  - Clearer startup error handling on phones and desktop, showing an error message with a retry button instead of getting stuck on the loading screen.
+  - More reliable multi-library syncing and faster checks when seeing which libraries are online.
+  Bug Fixes:
+  - Host and web dashboard:
+  - Fixed a crash when automatic library rescans ran on a schedule.
+  - Fixed the web player saving playback progress several times per second instead of every 15 seconds.
+  - Fixed the pairing popup not noticing when a code expired and fixed it sometimes showing an already-paired device as newly paired.
+  - Fixed the Fix Match button not opening on TV show pages and updated open film and show pages right after a match is fixed.
+  - Fixed casting HEVC videos to compatible DLNA televisions and kept each television's supported formats when falling back from playlists.
+  - Fixed turning video conversion off so the dashboard no longer promises conversions or burn-in subtitles when conversion is disabled.
+  - Fixed leftover video conversion processes when scrubbing, cancelling or revoking playback on Apple devices.
+  - Fixed the "Look again" casting message so it counts discovered DLNA televisions too.
+  - Mobile app:
+  - Fixed opening a pairing link on a fresh install looping back into setup right after pairing finished.
+  - Fixed downloaded films showing as undownloaded until you opened the Downloads tab and fixed offline playback for downloaded films on startup.
+  - Fixed the Android Back button ignoring open popups and menus.
+  - Fixed explicit Light or Dark theme choices being overridden when your phone's system theme changed.
+  - Fixed starting a film after allowing relay playback so it checks your resume position and updates connection status.
+  - Fixed rapid taps starting duplicate downloads for the same film.
+  - Fixed removing a non-active library so that library is also notified that your device left.
+  - Fixed removed or revoked libraries sometimes leaving old titles behind in the combined library view.
+  - Fixed switching subtitles quickly sometimes showing the wrong subtitle track.
+  - Desktop app:
+  - Fixed "Stop the background service…" on macOS silently failing and closing the menu bar icon while leaving the host running.
+  - Fixed quitting the desktop app twice in a row cutting shutdown short before cleanup finished.
 path: ""
 defaultUsername: ""
 # umbrelOS replaces defaultPassword with the derived value when this is set - it is
