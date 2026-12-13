@@ -28,6 +28,7 @@ import { ArtIcon, Check, Play, Pencil } from './icons'
 // box reads as broken rather than as unillustrated.
 function BigArt ({ item }) {
   const [bad, setBad] = useState(false)
+  useEffect(() => setBad(false), [item.artId, item.artBust])
   if (!item.artId || bad) {
     return <div class='bigart'><ArtIcon type={item.type} size={54} /></div>
   }

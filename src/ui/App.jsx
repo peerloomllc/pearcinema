@@ -83,10 +83,12 @@ function usePress (onPress, onLongPress) {
   const timer = useRef(null)
   const fired = useRef(false)
   const skip = useRef(false)
+  useEffect(() => () => clearTimeout(timer.current), [])
   const start = (e) => {
     skip.current = insideControl(e)
     if (skip.current) return
     fired.current = false
+    clearTimeout(timer.current)
     if (onLongPress) timer.current = setTimeout(() => { fired.current = true; haptic('medium'); onLongPress() }, 450)
   }
   const stop = (go, e) => {
@@ -244,17 +246,20 @@ const SHELF_MAX = 12
 function DonationSheet ({ onClose }) {
   const [hasWallet, setHasWallet] = useState(false)
   const [copied, setCopied] = useState(null)
+  const copiedTimer = useRef(null)
 
   useEffect(() => {
     call('shell.canOpenURL', { url: 'lightning:test' })
       .then((r) => setHasWallet(!!r?.can))
       .catch(() => {})
+    return () => clearTimeout(copiedTimer.current)
   }, [])
 
   const copy = (what, value) => {
     copyText(value)
     setCopied(what)
-    setTimeout(() => setCopied(null), 1500)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopied(null), 1500)
   }
 
   return (
@@ -704,6 +709,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
   const setNames = (n) => { obNames = n; setNamesState(n) }
   const [owner, setOwner] = useState(null)
   const [link, setLink] = useState(initialLink)
+  useEffect(() => { if (initialLink) setLink(initialLink) }, [initialLink])
   const [scanning, setScanning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -1087,6 +1093,10 @@ export default function App () {
   const castRef = useRef(null)
   const uiRef = useRef({})
   const toastTimer = useRef(null)
+  const castReadTimer = useRef(null)
+  const reloadGenRef = useRef(0)
+  const listGenRef = useRef(0)
+  const youGenRef = useRef(0)
 
   const say = (msg) => {
     setToast(msg)
@@ -1105,28 +1115,39 @@ export default function App () {
   }, [])
 
   const reload = useCallback(async () => {
+    const gen = ++reloadGenRef.current
     const s = await call('app.state')
+    if (gen !== reloadGenRef.current) return s
     setState(s)
     setMergedFilter(s.merged?.filter || '_all')
     if (s.active) {
       const b = await call('art.base').catch(() => null)
+      if (gen !== reloadGenRef.current) return s
       if (b) setArtBase(b.base)
-      call('identity.get').then(setIdent).catch(() => {})
+      call('identity.get').then((v) => { if (gen === reloadGenRef.current) setIdent(v) }).catch(() => {})
       call('fav.list').then((r) => {
+        if (gen !== reloadGenRef.current) return
         setSaved(new Set((r.items || []).map((i) => i.id)))
         setSavedItems(r.items || [])
       }).catch(() => {})
-      call('watched.list').then((r) => setWatchedIds(new Set(r.items || []))).catch(() => {})
+      call('watched.list').then((r) => { if (gen === reloadGenRef.current) setWatchedIds(new Set(r.items || [])) }).catch(() => {})
       // Seed the running list so the navbar's download light is truthful after
       // a WebView reload mid-download; events alone only cover this page-load.
-      call('download.list').then((r) => setDlRunning(r.running || [])).catch(() => {})
+      call('download.list').then((r) => {
+        if (gen !== reloadGenRef.current) return
+        setDlRunning(r.running || [])
+        setDlIds(new Set((r.items || []).map((i) => i.itemId)))
+      }).catch(() => {})
       // Is there a television to offer at all? Asked once here rather than as
       // the player opens, because that path deliberately does nothing that
       // could delay first frames. Refreshed whenever the picker actually runs,
       // so configuring Home Assistant shows up without a reinstall.
-      call('cast.list').then((r) => setCanCast(!!r?.enabled && ((r.targets || []).length > 0 || (r.needsChannel || []).length > 0))).catch(() => {})
+      call('cast.list').then((r) => {
+        if (gen !== reloadGenRef.current) return
+        setCanCast(!!r?.enabled && ((r.targets || []).length > 0 || (r.needsChannel || []).length > 0))
+      }).catch(() => {})
       refreshRelay()
-      call('storage.stats').then(setStorage).catch(() => {})
+      call('storage.stats').then((st) => { if (gen === reloadGenRef.current) setStorage(st) }).catch(() => {})
     }
     return s
   }, [])
@@ -1352,6 +1373,12 @@ export default function App () {
     window.__pearBack = () => {
       const u = uiRef.current
       if (u.sheet) return setSheet(null)
+      if (u.castSheet) return setCastSheet(null)
+      if (u.revoking) return setRevoking(null)
+      if (u.clearAsk) return setClearAsk(false)
+      if (u.relayAsk) return setRelayAsk(null)
+      if (u.askTitle) return setAskTitle(false)
+      if (u.libMenuOpen) return setLibMenuOpen(false)
       if (u.donate) return setDonate(false)
       if (u.showDisplay) return setShowDisplay(false)
       if (u.resumeOffer) return setResumeOffer(null)
@@ -1362,20 +1389,46 @@ export default function App () {
       if (u.tab !== 'library') return setTab('library')
       call('shell.exit').catch(() => {})
     }
-    return () => { offs.forEach((f) => f()); offTheme(); document.removeEventListener('click', feel, true) }
+    return () => {
+      offs.forEach((f) => f())
+      offTheme()
+      document.removeEventListener('click', feel, true)
+      clearTimeout(toastTimer.current)
+      clearTimeout(castReadTimer.current)
+    }
   }, [])
 
-  uiRef.current = { youView, sheet: !!sheet, donate, showDisplay, resumeOffer: !!resumeOffer, addingLibrary, title: !!title, season: !!season, series: !!series, tab }
+  uiRef.current = {
+    youView,
+    sheet: !!sheet,
+    castSheet: !!castSheet,
+    revoking: !!revoking,
+    clearAsk: !!clearAsk,
+    relayAsk: !!relayAsk,
+    askTitle: !!askTitle,
+    libMenuOpen: !!libMenuOpen,
+    donate,
+    showDisplay,
+    resumeOffer: !!resumeOffer,
+    addingLibrary,
+    title: !!title,
+    season: !!season,
+    series: !!series,
+    tab
+  }
 
   // --- library data ---------------------------------------------------------
 
   const fetchList = useCallback(async (params, append = false) => {
+    const gen = append ? listGenRef.current : ++listGenRef.current
     try {
       const page = await call('library.list', params)
+      if (gen !== listGenRef.current) return
       setItems((prev) => (append ? [...(prev || []), ...(page.items || [])] : (page.items || [])))
       setCursor(page.cursor || null)
       setErr('')
     } catch (e) {
+      if (gen !== listGenRef.current) return
       // An error ends the skeleton - a placeholder that never resolves reads
       // as a hang, and the error line says what actually happened.
       setItems((prev) => prev || [])
@@ -1447,9 +1500,11 @@ export default function App () {
   }, [lostLibs, dlIds])
   useEffect(() => {
     if (!state?.active) return setLostLibs([])
+    let live = true
     call('library.sources')
-      .then((r) => setLostLibs(r?.items || []))
-      .catch(() => setLostLibs([]))
+      .then((r) => { if (live) setLostLibs(r?.items || []) })
+      .catch(() => { if (live) setLostLibs([]) })
+    return () => { live = false }
   }, [state?.active?.hostKey, mergedFilter, mergedTick, items])
 
   // A LIBRARY THAT IS NOT ANSWERING IS NOT AN EMPTY LIBRARY. The merged shelf leaves an
@@ -1461,9 +1516,11 @@ export default function App () {
   const [offlineLibs, setOfflineLibs] = useState([])
   useEffect(() => {
     if (!state?.active) return setOfflineLibs([])
+    let live = true
     call('app.state')
-      .then((s) => setOfflineLibs((s.hosts || []).filter((h) => h.absent && !h.online)))
-      .catch(() => setOfflineLibs([]))
+      .then((s) => { if (live) setOfflineLibs((s.hosts || []).filter((h) => h.absent && !h.online)) })
+      .catch(() => { if (live) setOfflineLibs([]) })
+    return () => { live = false }
   }, [state?.active?.hostKey, mergedFilter, mergedTick, items])
 
   // The chip is a persisted preference the worklet applies server-side of the
@@ -1479,12 +1536,15 @@ export default function App () {
   const [recentRows, setRecentRows] = useState([])
   useEffect(() => {
     if (!state?.active) return
+    let live = true
     call('library.list', { type: 'movies', sort: 'added', order: 'asc', limit: 12 })
       .then((r) => {
+        if (!live) return
         const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
         setRecentRows((r.items || []).filter((i) => i.addedAt && i.addedAt >= cutoff))
       })
-      .catch(() => setRecentRows([]))
+      .catch(() => { if (live) setRecentRows([]) })
+    return () => { live = false }
   }, [state?.active?.hostKey, mergedFilter, mergedTick])
 
   // The saved display prefs, once the worklet answers.
@@ -1508,12 +1568,13 @@ export default function App () {
   // Search rides the library tab from anywhere in it, the donor's rule.
   useEffect(() => {
     if (!query.trim()) { setResults(null); return }
+    let live = true
     const t = setTimeout(() => {
       call('library.search', { q: query.trim(), limit: 60 })
-        .then((r) => setResults(r.items || []))
-        .catch(() => setResults([]))
+        .then((r) => { if (live) setResults(r.items || []) })
+        .catch(() => { if (live) setResults([]) })
     }, 250)
-    return () => clearTimeout(t)
+    return () => { live = false; clearTimeout(t) }
   }, [query])
 
   // --- per-tab loads --------------------------------------------------------
@@ -1555,16 +1616,24 @@ export default function App () {
 
   const loadYouRef = useRef(null)
   const loadYou = async (view) => {
+    const gen = ++youGenRef.current
     try {
-      if (view === 'continue') setContinueRows((await call('resume.list', { limit: 30 })).items || [])
+      if (view === 'continue') {
+        const out = await call('resume.list', { limit: 30 })
+        if (gen === youGenRef.current) setContinueRows(out.items || [])
+      }
       if (view === 'watched') {
         const ids = [...new Set((await call('watched.list')).items || [])].slice(0, 60)
         const rows = await Promise.all(ids.map((id) => call('library.get', { id }).catch(() => null)))
-        setWatchedRows(rows.filter(Boolean))
+        if (gen === youGenRef.current) setWatchedRows(rows.filter(Boolean))
       }
-      if (view === 'requests') setRequests((await call('request.list')).items || [])
+      if (view === 'requests') {
+        const out = await call('request.list')
+        if (gen === youGenRef.current) setRequests(out.items || [])
+      }
       if (view === 'downloads') {
         const out = await call('download.list')
+        if (gen !== youGenRef.current) return
         setDlRunning(out.running || [])
         setDlIds(new Set((out.items || []).map((i) => i.itemId)))
         const rows = await Promise.all((out.items || []).map(async (i) => {
@@ -1573,13 +1642,14 @@ export default function App () {
           // stored meta names the row instead of 'A removed title'.
           return item ? { ...item, _dlSize: i.size } : { id: i.itemId, title: i.title || 'A removed title', year: i.year || null, part: i.part || null, runtime: i.runtime || null, _dlSize: i.size }
         }))
-        setDlRows(rows)
+        if (gen === youGenRef.current) setDlRows(rows)
       }
       if (view === 'manage') {
-        setDevices((await call('device.list')).items || [])
-        setAllRequests((await call('request.all')).items || [])
+        const devs = (await call('device.list')).items || []
+        const reqs = (await call('request.all')).items || []
+        if (gen === youGenRef.current) { setDevices(devs); setAllRequests(reqs) }
       }
-    } catch (e) { setErr(e.message) }
+    } catch (e) { if (gen === youGenRef.current) setErr(e.message) }
   }
 
   loadYouRef.current = loadYou
@@ -1696,6 +1766,7 @@ export default function App () {
     } else {
       call('download.remove', { itemId: i.id })
         .then(() => { setDlIds((x) => { const n = new Set(x); n.delete(i.id); return n }); say('Removed from this phone') })
+        .catch((e) => setErr(e.message))
     }
   }
 
@@ -1879,7 +1950,8 @@ export default function App () {
         setCastAt((a) => ({ positionMs: r.positionMs, durationMs: a?.durationMs || null, at: Date.now() }))
       }
       readCastAt()
-      setTimeout(readCastAt, 2500)
+      clearTimeout(castReadTimer.current)
+      castReadTimer.current = setTimeout(readCastAt, 2500)
     } catch (e) {
       // A television that cannot be told to jump says so once, and then stops
       // offering - a button that always fails is worse than no button. A Roku
@@ -1955,7 +2027,7 @@ export default function App () {
     else if (what === 'play' || what === 'pause') {
       setCasting((s2) => (s2 ? { ...s2, paused: what === 'pause' } : s2))
     }
-    if (what !== 'stop') { readCastAt(); setTimeout(readCastAt, 1500) }
+    if (what !== 'stop') { readCastAt(); clearTimeout(castReadTimer.current); castReadTimer.current = setTimeout(readCastAt, 1500) }
     // A skip changes where the film is, so ask - the shell has already told the
     // television and this screen may have been asleep when it did.
     //
@@ -1996,11 +2068,36 @@ export default function App () {
     } catch (e) { setErr(e.message) }
   }
 
-  if (!state) return <div className='center'><p className='muted'>Starting…</p></div>
+  // Which shelf is on screen. A change here is a NEW wait; another page of the same
+  // shelf is not. Kept above the early returns so hook order never shifts.
+  const shelfKey = `${root}|${mergedFilter}|${series?.id || ''}|${season?.id || ''}|${results ? 'q' : ''}`
+  useEffect(() => {
+    setArtSeen(0)
+    setArtWaitOver(false)
+    const t = setTimeout(() => setArtWaitOver(true), ART_WAIT_MS)
+    return () => clearTimeout(t)
+  }, [shelfKey])
+  const noteArt = useCallback(() => setArtSeen((n) => n + 1), [])
+
+  if (!state) {
+    return (
+      <div className='center'>
+        {err
+          ? (
+            <>
+              <p>{err}</p>
+              <button className='ghost' onClick={() => { setErr(''); reload().catch((e) => setErr(e.message)) }}>Try again</button>
+            </>
+            )
+          : <p className='muted'>Starting…</p>}
+      </div>
+    )
+  }
   if (!state.active) {
     return (
       <Onboarding
-        initialLink={pairLink} onPaired={() => reload()}
+        initialLink={pairLink}
+        onPaired={() => { setAddingLibrary(false); setPairLink(''); reload().catch((e) => setErr(e.message)) }}
         onDemo={demoAvailable ? startDemo : null} demoStarting={demoStarting}
       />
     )
@@ -2078,21 +2175,10 @@ export default function App () {
 
   const ptr = refreshing ? 44 : pull
 
-  // Which shelf is on screen. A change here is a NEW wait; another page of the same
-  // shelf is not.
-  const shelfKey = `${root}|${mergedFilter}|${series?.id || ''}|${season?.id || ''}|${results ? 'q' : ''}`
-  useEffect(() => {
-    setArtSeen(0)
-    setArtWaitOver(false)
-    const t = setTimeout(() => setArtWaitOver(true), ART_WAIT_MS)
-    return () => clearTimeout(t)
-  }, [shelfKey])
-
   // Reveal when the first screenful has settled, or when the timer says enough. Episodes
   // in a season are a text list with no posters to wait for, so they never wait.
   const artTarget = Math.min(FIRST_SCREENFUL, (results || items || []).length)
   const waitingArt = !season && artTarget > 0 && !artWaitOver && artSeen < artTarget
-  const noteArt = useCallback(() => setArtSeen((n) => n + 1), [])
 
   // THE PAGE ABOUT ONE FILM, and its own screen rather than a sheet: a sheet is for
   // a handful of actions on something you can still see, and this is the thing
@@ -2565,7 +2651,7 @@ export default function App () {
                       {r.status === 'pending' && (
                         <button
                           className='rowicon' aria-label='Withdraw this request' title='Withdraw this request'
-                          onClick={() => call('request.remove', { id: r.id, refs: r.refs }).then(() => loadYou('requests'))}
+                          onClick={() => call('request.remove', { id: r.id, refs: r.refs }).then(() => loadYou('requests')).catch((e) => setErr(e.message))}
                         ><Trash size={16} /></button>
                       )}
                     </li>
@@ -2588,7 +2674,7 @@ export default function App () {
                   </div>
                   <button
                     className='rowicon' aria-label='Cancel this download' title='Cancel this download'
-                    onClick={() => call('download.cancel', { itemId: r.itemId })}
+                    onClick={() => call('download.cancel', { itemId: r.itemId }).catch((e) => setErr(e.message))}
                   ><Trash size={18} /></button>
                 </li>
               ))}
@@ -2612,7 +2698,7 @@ export default function App () {
                       right={(
                         <button
                           className='rowicon' aria-label='Remove from this phone' title='Remove from this phone'
-                          onClick={(e) => { e.stopPropagation(); call('download.remove', { itemId: r.id }) }}
+                          onClick={(e) => { e.stopPropagation(); call('download.remove', { itemId: r.id }).catch((e) => setErr(e.message)) }}
                         ><Trash size={18} /></button>
                       )}
                     />
@@ -2644,11 +2730,11 @@ export default function App () {
                       <div className='rowacts'>
                         <button
                           className='rowicon' aria-label={'Mark "' + r.name + '" as added'} title='I have added this'
-                          onClick={() => call('request.resolve', { id: r.id, status: 'added', refs: r.refs }).then(() => loadYou('manage'))}
+                          onClick={() => call('request.resolve', { id: r.id, status: 'added', refs: r.refs }).then(() => loadYou('manage')).catch((e) => setErr(e.message))}
                         ><CheckCircle size={17} /></button>
                         <button
                           className='rowicon' aria-label={'Decline "' + r.name + '"'} title='Decline this'
-                          onClick={() => call('request.resolve', { id: r.id, status: 'declined', refs: r.refs }).then(() => loadYou('manage'))}
+                          onClick={() => call('request.resolve', { id: r.id, status: 'declined', refs: r.refs }).then(() => loadYou('manage')).catch((e) => setErr(e.message))}
                         ><X size={17} /></button>
                       </div>
                     </li>
@@ -2799,7 +2885,7 @@ export default function App () {
             return (
               <div
                 className='row' key={h.hostKey}
-                onClick={() => { if (!h.active && !h.revoked) call('hosts.setActive', { hostKey: h.hostKey }).then(() => { setSeries(null); setSeason(null); reload() }) }}
+                onClick={() => { if (!h.active && !h.revoked) call('hosts.setActive', { hostKey: h.hostKey }).then(() => { setSeries(null); setSeason(null); reload() }).catch((e) => setErr(e.message)) }}
                 style={{ cursor: h.active || h.revoked ? 'default' : 'pointer' }}
               >
                 <div style={{ minWidth: 0 }}>
@@ -2814,7 +2900,7 @@ export default function App () {
                   <div className='desc'>{desc}</div>
                 </div>
                 <div className='rowacts'>
-                  <button className='rowremove' aria-label={'Remove ' + (h.libraryName || 'library')} onClick={(e) => { e.stopPropagation(); call('hosts.remove', { hostKey: h.hostKey }).then(() => reload()) }}>
+                  <button className='rowremove' aria-label={'Remove ' + (h.libraryName || 'library')} onClick={(e) => { e.stopPropagation(); call('hosts.remove', { hostKey: h.hostKey }).then(() => reload()).catch((e) => setErr(e.message)) }}>
                     <Trash size={19} weight='regular' />
                   </button>
                 </div>
@@ -3368,8 +3454,8 @@ export default function App () {
                   setRelayAsk(null)
                   try {
                     await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'allow' })
-                    const res = await call('stream.url', { itemId: ask.item.id })
-                    if (res?.url) await play(ask.item, res.url, 0)
+                    refreshRelay()
+                    await watch(ask.item)
                   } catch (e) { setErr(e.message) }
                 }}
               ><Play size={18} weight='fill' /> Play it</button>
@@ -3379,6 +3465,7 @@ export default function App () {
                   const ask = relayAsk
                   setRelayAsk(null)
                   await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'deny' }).catch(() => {})
+                  refreshRelay()
                   say('Films from this library will not use a relay')
                 }}
               >Not over a relay</button>

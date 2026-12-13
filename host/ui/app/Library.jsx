@@ -72,6 +72,7 @@ function Ring () {
 // the foot of the picture now, clear of the resume bar, where nothing else sits.
 function Art ({ item, started = false, progress = null, flag = null }) {
   const [bad, setBad] = useState(false)
+  useEffect(() => setBad(false), [item.artId, item.artBust])
   const inner = (
     <>
       {started && <Ring />}
@@ -869,6 +870,8 @@ export default function Library ({
     films.patch(id, changes)
     shows.patch(id, changes)
     if (hits) setHits(prev => (prev || []).map(i => (i.id === id ? { ...i, ...changes } : i)))
+    setFilm(prev => (prev && prev.id === id ? { ...prev, ...changes } : prev))
+    setSeries(prev => (prev && prev.id === id ? { ...prev, ...changes } : prev))
   }
 
   const seasons = useList(
@@ -984,42 +987,45 @@ export default function Library ({
     const r = resumeOf.get(film.id)
     const start = () => { setFilm(null); onPlay(film, films.items) }
     return (
-      <div class={'screen ' + dir} key={depth}>
-        <div class='crumbs'>
-          <button onClick={() => go(() => setFilm(null), 'back')}>Films</button>
-          <span>/</span>
-          <span>{film.title}</span>
-        </div>
+      <>
+        <div class={'screen ' + dir} key={depth}>
+          <div class='crumbs'>
+            <button onClick={() => go(() => setFilm(null), 'back')}>Films</button>
+            <span>/</span>
+            <span>{film.title}</span>
+          </div>
 
-        <TitleHead
-          item={film}
-          actions={
-            <TitleActions
-              item={film}
-              resumeMs={r?.positionMs || 0}
-              seen={seen.has(film.id)}
-              onPlay={start}
-              // RESUMING IS THE PLAYER'S OWN QUESTION, and it asks it: the card over
-              // the picture is where "carry on from 41 minutes?" belongs, and asking
-              // it twice would be one question too many. Pressing Resume here simply
-              // opens the film, which then offers the same position.
-              onResume={start}
-              onWatched={mark}
-              onFix={fixOn(film)}
-            />
-          }
-        >
-          <FilmFacts item={film} caps={caps} />
-        </TitleHead>
+          <TitleHead
+            item={film}
+            actions={
+              <TitleActions
+                item={film}
+                resumeMs={r?.positionMs || 0}
+                seen={seen.has(film.id)}
+                onPlay={start}
+                // RESUMING IS THE PLAYER'S OWN QUESTION, and it asks it: the card over
+                // the picture is where "carry on from 41 minutes?" belongs, and asking
+                // it twice would be one question too many. Pressing Resume here simply
+                // opens the film, which then offers the same position.
+                onResume={start}
+                onWatched={mark}
+                onFix={fixOn(film)}
+              />
+            }
+          >
+            <FilmFacts item={film} caps={caps} />
+          </TitleHead>
+        </div>
         {fixModal}
-      </div>
+      </>
     )
   }
 
   // --- inside a show ---
   if (root === 'shows' && series) {
     return (
-      <div class={'screen ' + dir} key={depth}>
+      <>
+        <div class={'screen ' + dir} key={depth}>
         <div class='crumbs'>
           <button onClick={() => go(() => { setSeries(null); setSeason(null) }, 'back')}>Shows</button>
           <span>/</span>
@@ -1150,7 +1156,9 @@ export default function Library ({
             <LoadMore cursor={episodes.cursor} onMore={episodes.more} busy={episodes.busy} />
           </>
         )}
-      </div>
+        </div>
+        {fixModal}
+      </>
     )
   }
 

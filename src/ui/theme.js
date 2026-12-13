@@ -51,6 +51,7 @@ export function loadThemePref () {
 // tell the shell what we painted so the status bar and the strip behind the
 // WebView match it.
 export function applyThemePref (pref, { persist = true } = {}) {
+  if (typeof window !== 'undefined') window.__pearTheme = pref
   const resolved = resolveTheme(pref)
   document.documentElement.setAttribute('data-theme', resolved)
   if (persist) call('setSettings', { theme: pref }).catch(() => {})

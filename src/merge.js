@@ -161,13 +161,17 @@ function splitByLength (groups) {
     if (g.copies.length < 2) continue
 
     const clusters = []
+    const unknown = []
     for (const e of g.copies) {
       const own = Number(e.runtime) || 0
-      const home = own
-        ? clusters.find((c) => sameLength(c.runtime, own))
-        : clusters[0]
+      if (!own) { unknown.push(e); continue }
+      const home = clusters.find((c) => sameLength(c.runtime, own))
       if (home) home.members.push(e)
       else clusters.push({ runtime: own, members: [e] })
+    }
+    if (unknown.length) {
+      if (clusters.length) clusters[0].members.push(...unknown)
+      else clusters.push({ runtime: 0, members: unknown })
     }
     if (clusters.length < 2) continue
 
@@ -210,12 +214,16 @@ function splitByPart (groups) {
     if (parts.size < 2) continue
 
     const clusters = []
+    const unknown = []
     for (const e of g.copies) {
-      const home = e.part != null
-        ? clusters.find((c) => c.part === e.part)
-        : clusters[0]
+      if (e.part == null) { unknown.push(e); continue }
+      const home = clusters.find((c) => c.part === e.part)
       if (home) home.members.push(e)
       else clusters.push({ part: e.part, members: [e] })
+    }
+    if (unknown.length) {
+      if (clusters.length) clusters[0].members.push(...unknown)
+      else clusters.push({ part: null, members: unknown })
     }
     if (clusters.length < 2) continue
 

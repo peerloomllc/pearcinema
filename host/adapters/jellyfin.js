@@ -591,6 +591,7 @@ class JellyfinAdapter {
 
     const url = this._url(`/Videos/${remote}/stream`, { static: true })
 
+    await this._auth()
     const headers = this._authHeaders()
     if (offset > 0 || length) {
       const end = length ? offset + Number(length) - 1 : ''

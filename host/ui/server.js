@@ -703,7 +703,7 @@ async function startDashboard ({
         return json(res, 200, {
           items: list.map(t => ({
             ...t,
-            burnable: !!(host.transcode.available && !t.playable && !t.external && subtitleRules.burnable(t.codec))
+            burnable: !!(host.transcodeOn() && !t.playable && !t.external && subtitleRules.burnable(t.codec))
           }))
         })
       }
@@ -1605,7 +1605,10 @@ async function startDashboard ({
               ...(range ? { 'content-range': `bytes ${start}-${end}/${size}` } : {})
             })
             if (req.method === 'HEAD') return res.end()
-            return fs.createReadStream(file, { start, end }).pipe(res)
+            const stream = fs.createReadStream(file, { start, end })
+            res.on('close', () => stream.destroy())
+            stream.on('error', () => { if (!res.headersSent) res.writeHead(404); res.destroy() })
+            return stream.pipe(res)
           }
 
           const item = await remote.call(lib, 'library.get', { id: String(id) }).catch(() => null)

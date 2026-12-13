@@ -103,6 +103,7 @@ const NEXT_SECONDS = 10
 // A module variable survives; the freshly mounted UI collects it via
 // shell.pendingLink. The donor shell carries the same scar in the same shape.
 let pendingPairLink: string | null = null
+let initialUrlChecked = false
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
 
@@ -265,8 +266,10 @@ export default function App () {
   // the bar; the SEEK happens once on release - over a P2P link every seek is
   // a round of range requests, and seeking on every move would flood it.
   const [scrub, setScrub] = useState<number | null>(null)
+  const [bootErr, setBootErr] = useState<string | null>(null)
   const hideTimer = useRef<any>(null)
   const seekBarWidth = useRef(1)
+  const subSeqRef = useRef(0)
 
   // WHERE THE PICTURE IS, in wrap coordinates - the skins dress the film, not
   // the letterbox. Same contain-fit arithmetic the subtitle overlay uses,
@@ -380,8 +383,12 @@ export default function App () {
 
       // argv[1] is the PLATFORM - the shell is the only side that knows, and the
       // host's device list shows it to the operator deciding what to revoke.
-      await worklet.start('/app.bundle', b4a.from(src, 'base64'), [dataDir, Platform.OS])
       if (cancelled) return
+      await worklet.start('/app.bundle', b4a.from(src, 'base64'), [dataDir, Platform.OS])
+      if (cancelled) {
+        try { worklet.terminate() } catch {}
+        return
+      }
 
       workletRef.current = worklet
       const ipc = worklet.IPC
@@ -459,15 +466,19 @@ export default function App () {
       }
 
       let page = await shellCall('ui.page', { html: uiHtml })
+      if (page?.error) throw new Error(page.error)
       // The shim listens moments after boot; ask again until the port exists.
       while (!cancelled && !page?.result?.port) {
         await new Promise((r) => setTimeout(r, 150))
         page = await shellCall('ui.page', { html: uiHtml })
+        if (page?.error) throw new Error(page.error)
       }
       if (!cancelled) setUri(`http://127.0.0.1:${page.result.port}/`)
       SplashScreen.hideAsync().catch(() => {})
     })().catch((e) => {
       console.warn('[shell] boot failed', e?.message)
+      if (!cancelled) setBootErr(e?.message || 'PearCinema could not start')
+      SplashScreen.hideAsync().catch(() => {})
     })
 
     return () => {
@@ -492,7 +503,10 @@ export default function App () {
       // the new mount's shell.pendingLink collect is what lands it.
       feedWebView(`window.__pearEvent && window.__pearEvent('pair-link', ${JSON.stringify(url)})`)
     }
-    Linking.getInitialURL().then(forward).catch(() => {})
+    if (!initialUrlChecked) {
+      initialUrlChecked = true
+      Linking.getInitialURL().then(forward).catch(() => {})
+    }
     const sub = Linking.addEventListener('url', (e) => forward(e.url))
     return () => sub.remove()
   }, [])
@@ -719,6 +733,8 @@ export default function App () {
       feedWebView(`window.__pearEvent && window.__pearEvent('player:closed', ${payload})`)
     }
     try { player.pause() } catch {}
+    subSeqRef.current++
+    playingRef.current = null
     setPlaying(null)
     setNav(null)
     setUpNext(false); setLeft(null)
@@ -836,6 +852,7 @@ export default function App () {
   }
 
   const chooseSubtitle = async (kind: 'off' | 'embedded' | 'external' | 'burn', track?: any) => {
+    const seq = ++subSeqRef.current
     setSubPicker(false)
     cuesRef.current = []
     setCueText('')
@@ -864,7 +881,7 @@ export default function App () {
     if (!p) return
     setActiveSub('ext:' + track.id)
     const out = await shellCallRef.current?.('subtitle.get', { itemId: p.itemId, subtitleId: track.id })
-    if (playingRef.current?.itemId !== p.itemId) return
+    if (playingRef.current?.itemId !== p.itemId || subSeqRef.current !== seq) return
     cuesRef.current = parseVtt(out?.result?.vtt || '')
     if (!cuesRef.current.length) setActiveSub(null)
   }
@@ -892,14 +909,20 @@ export default function App () {
       // knows whether this device holds owner scope and whether the library it is
       // watching has a television configured at all. A button that opens an empty
       // picker is worse than no button.
-      setPlaying({ itemId, url, title: title || '', startMs, skin, canCast: !!canCast })
+      const nextPlaying = { itemId, url, title: title || '', startMs, skin, canCast: !!canCast }
+      playingRef.current = nextPlaying
+      subSeqRef.current++
+      setPlaying(nextPlaying)
       // A new film starts with no subtitles chosen and a fresh track list -
       // unless this play IS the burned restart, whose choice survives it.
       setSubTracks([]); setSubPicker(false); setCueText('')
       setActiveSub(burnedSubtitleId ? 'burn:' + burnedSubtitleId : null)
       cuesRef.current = []
       shellCallRef.current?.('subtitle.list', { itemId })
-        .then((r) => setSubTracks((r?.result?.items || []).filter((t: any) => t.playable || t.burnable)))
+        .then((r) => {
+          if (playingRef.current?.itemId !== itemId) return
+          setSubTracks((r?.result?.items || []).filter((t: any) => t.playable || t.burnable))
+        })
         .catch(() => {})
       try {
         player.replace({ uri: url })
@@ -1128,6 +1151,16 @@ export default function App () {
   // the shell keeps the page out from under it the way it already did for the top.
   return (
     <View style={[styles.root, { backgroundColor: shellBg }]}>
+      {!uri && bootErr && (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <Text style={{ color: shellBg === '#ffffff' ? '#111111' : '#f4f4f5', fontSize: 16, fontWeight: '600', marginBottom: 8 }}>
+            PearCinema could not start
+          </Text>
+          <Text style={{ color: shellBg === '#ffffff' ? '#52525b' : '#a1a1aa', fontSize: 14, textAlign: 'center' }}>
+            {bootErr}
+          </Text>
+        </View>
+      )}
       {uri && (
         <WebView
           ref={webref}

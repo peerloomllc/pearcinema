@@ -296,7 +296,8 @@ class PearCinemaHost {
         // streams (a Roku does, measured) - the same playlist and per-segment
         // engine the phone rides.
         playlist: (p) => this.hlsPlaylist(p),
-        segment: (p) => this.hlsSegment(p)
+        segment: (p) => this.hlsSegment(p),
+        init: (p) => this.hlsInit(p)
       },
       presence: this.host.presence,
       report: (p) => this.reportCastProgress(p),
@@ -776,7 +777,7 @@ class PearCinemaHost {
     if (this._rescanTimer) { clearInterval(this._rescanTimer); this._rescanTimer = null }
     if (min > 0) {
       this._rescanTimer = setInterval(() => {
-        this.rescan().catch(e => this.log('host:auto-rescan-failed', { err: e.message }))
+        Promise.resolve(this.rescan()).catch(e => this.log('host:auto-rescan-failed', { err: e.message }))
       }, min * 60000)
       this._rescanTimer.unref?.()
     }
@@ -814,20 +815,6 @@ class PearCinemaHost {
     this._sourceGone = true
     this.sourceError = health.detail
     return health
-  }
-
-  // The one rescan everybody calls - the dashboard button, the auto-rescan
-  // timer - so the sourceError bookkeeping cannot drift between them.
-  async rescan () {
-    try {
-      const n = await this.adapter.scan({ force: true })
-      this.sourceError = null
-      this._sourceGone = false
-      return n
-    } catch (e) {
-      this.sourceError = e.message
-      throw e
-    }
   }
 
   // MAY A CONVERSION START? The probe's verdict AND the operator's cap: zero
@@ -1122,7 +1109,10 @@ class PearCinemaHost {
     // film's clock. Done as a stream, so the megabytes still never collect - see
     // host/fmp4.js for why both steps are needed and what each one fixes.
     if (container === 'fmp4') {
-      session.stdout = session.stdout.pipe(new fmp4.SegmentShaper({ startSeconds: plan.starts[k] }))
+      const shaped = session.stdout.pipe(new fmp4.SegmentShaper({ startSeconds: plan.starts[k] }))
+      shaped.on('close', () => session.kill())
+      shaped.on('error', () => session.kill())
+      session.stdout = shaped
     }
     this.log('host:hls-segment', { seq: k, engine: plan.engine, container, running: this.transcoder.running })
     return session
@@ -1156,7 +1146,10 @@ class PearCinemaHost {
       videoCodec: item.media?.videoCodec || null
     })
     const session = this.transcoder.start({ argv, at: 0, audio: 'aac', media: item.media })
-    session.stdout = session.stdout.pipe(new fmp4.SegmentShaper({ mode: 'header' }))
+    const shaped = session.stdout.pipe(new fmp4.SegmentShaper({ mode: 'header' }))
+    shaped.on('close', () => session.kill())
+    shaped.on('error', () => session.kill())
+    session.stdout = shaped
     this.log('host:hls-init', { itemId: String(itemId), running: this.transcoder.running })
     return session
   }
@@ -1312,22 +1305,25 @@ class PearCinemaHost {
   // the thing that caused it: 'scan' for the startup and the timer, 'source' when the
   // operator pointed the library somewhere else.
   async _scan ({ rescan = false, reason = 'scan' } = {}) {
+    const gen = (this._scanGen = (this._scanGen || 0) + 1)
     this.scanning = { done: 0, total: 0, startedAt: Date.now() }
     try {
       const n = await this.adapter.scan({
         force: rescan,
-        onProgress: (done, total) => { this.scanning = { ...this.scanning, done, total } }
+        onProgress: (done, total) => { if (gen === this._scanGen) this.scanning = { ...this.scanning, done, total } }
       })
+      if (gen !== this._scanGen) return
       this.sourceError = null
       this.lastScanLeaves = n
       this.log('host:scanned', { source: this.adapter.kind, items: n })
       // The blend's local member just changed shape.
       this.blend.buildSoon(reason)
     } catch (e) {
+      if (gen !== this._scanGen) return
       this.sourceError = e.message
       this.log('host:source-failed', { source: this.adapter.kind, err: e.message })
     } finally {
-      this.scanning = null
+      if (gen === this._scanGen) this.scanning = null
     }
   }
 

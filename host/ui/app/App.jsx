@@ -5,7 +5,7 @@
 // the password). PearTune's dashboard had no first tab at all, which is the gap
 // this app closes.
 
-import { useState, useEffect, useCallback } from 'preact/hooks'
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks'
 import { api, copyText, setRemoteBase, fmtSize, onLive } from './api'
 import { Modal, ConfirmHost, notify, loadThemePref, applyThemePref, resolveTheme, loadSkinPref, saveSkinPref, loadTonePref, saveTonePref } from './ui'
 import { needsSetup, setupDismissed, undismissSetup } from './setup'
@@ -574,7 +574,7 @@ function CastPanel () {
     setBusy(false)
     if (r?.error) return notify('Could not look', r.error)
     readTargets(r)
-    notify('Looked again', `${(r.targets || []).filter(x => x.via === 'roku').length} found on your network.`)
+    notify('Looked again', `${(r.targets || []).filter(isFound).length} found on your network.`)
   }
 
   const runTest = async () => {
@@ -1640,14 +1640,17 @@ export default function App () {
   // state changes when somebody watches something, not on a timer, and re-reading it
   // eight times a minute would be a scan of the store for nothing.
   const [watch, setWatch] = useState({ watched: [], continue: [], watching: null, choose: [] })
+  const watchGen = useRef(0)
   const reloadWatch = useCallback(async () => {
-    const w = await api('/api/watch/state')
-    if (!w?.error) setWatch(w)
+    const gen = ++watchGen.current
+    const w = await api('/api/watch/state').catch(() => null)
+    if (gen === watchGen.current && w && !w.error) setWatch(w)
     return w
   }, [])
 
   const reload = useCallback(async () => {
-    const s = await api('/api/state')
+    const s = await api('/api/state').catch(() => null)
+    if (!s) return null
     setState(s)
     api('/api/remote/list').then(r => {
       if (Array.isArray(r?.remotes)) setRemotes(r.remotes)
@@ -1714,6 +1717,7 @@ export default function App () {
     // remote list is asked here directly because reload() fetches it without
     // awaiting, and both decisions need the answer in hand.
     reload().then(async s => {
+      if (!s) return
       const r = await api('/api/remote/list').catch(() => null)
       const remoteLibs = r?.remotes || []
       const b = remoteLibs.length ? await api('/api/blend').catch(() => null) : null
@@ -1764,7 +1768,7 @@ export default function App () {
   // Watching a REMOTE library, the transcode promise is the friend's to keep -
   // assume willing and let the remote routes answer honestly (409 with the
   // reason) when it is not, rather than greying films on a guess.
-  const caps = { ...CAPS, hostTranscode: source ? true : !!state.transcode?.available }
+  const caps = { ...CAPS, hostTranscode: source ? true : (!!state.transcode?.available && (state.transcodeCap?.cap ?? 1) > 0) }
 
   const play = (item, list) => { setQueue(list || []); setPlaying(item) }
 
