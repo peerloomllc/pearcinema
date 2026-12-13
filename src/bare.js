@@ -1656,7 +1656,7 @@ const methods = {
     if (demoMode()) return { items: [] }
     const out = []
     const lost = new Set()
-    await Promise.all(connectedLibs().map(async (libraryId) => {
+    await Promise.all([...connectedLibs()].map(async (libraryId) => {
       try {
         const stats = await raced((async () => (await connectedLib(libraryId)).stats())(), FAN_TIMEOUT_MS)
         if (!stats?.sourceError) return
