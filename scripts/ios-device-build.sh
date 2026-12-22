@@ -145,10 +145,9 @@ echo "build ok"
 # devicectl, not ideviceinstaller: libimobiledevice is not installed on this Mac and
 # devicectl ships with Xcode. The device has to be paired and unlocked.
 say "installing to the iPhone"
-# Match the UUID by SHAPE, not by column position: the table is space-aligned with no
-# delimiter, so a column index depends on how many words the device name happens to be.
-UDID=$(mac "xcrun devicectl list devices 2>/dev/null | grep -i iPhone | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' | head -1")
-[ -n "$UDID" ] || { echo "no iPhone found by devicectl - is it plugged in, unlocked and trusted?" >&2; exit 1; }
+# The iPhone SE by its own ID: devicectl also lists the simulators, and picking the
+# first iPhone in that list picked one of them.
+UDID="${UDID:-00008030-0009714C2613402E}"
 mac "xcrun devicectl device install app --device $UDID ~/$DEST/ios/build/dd/Build/Products/$CONFIG-iphoneos/$SCHEME.app"
 
 say "done - PearCinema is on the iPhone"
