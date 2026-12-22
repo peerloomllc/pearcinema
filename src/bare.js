@@ -655,6 +655,25 @@ function closeAllConns () {
   hostConns.clear()
 }
 
+// What iosSleep.js closes and opens again. Only the libraries that were connected
+// come back by themselves; the others are dialled when something asks for them.
+const libraryLinks = {
+  libs: [],
+  async suspend () {
+    this.libs = [...connectedLibs()]
+    const clients = []
+    for (const [lib, slot] of hostConns) {
+      if (slot.client) clients.push(slot.client)
+      // A dial still under way closes itself when it lands and finds its slot gone.
+      if (slot.connecting) hostConns.delete(lib)
+    }
+    await Promise.all(clients.map((c) => c.close().catch(() => {})))
+  },
+  async resume () {
+    for (const lib of this.libs) connectedLib(lib).catch((e) => log('wake:dial-failed', { libraryId: lib, err: e.message }))
+  }
+}
+
 function connectedLibs () {
   const out = new Set()
   for (const [lib, slot] of hostConns) {
@@ -2365,6 +2384,9 @@ if (typeof Bare !== 'undefined' && Bare.on) {
     try { shim.close?.() } catch {}
   })
 }
+
+// iPhones: go to sleep with the app, so iOS does not end it.
+if (PLATFORM === 'ios') require('./iosSleep').sleepWithApp(Bare, () => libraryLinks, { log })
 
 log('worklet:loaded', { platform: PLATFORM })
 emit('ready', {})
