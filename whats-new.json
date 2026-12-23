@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.1.7",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "After an update, PearCinema now shows you what's new. You can read it again any time under About."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "On iPhone, PearCinema now goes to sleep when you leave it, so iOS no longer closes it after half a minute. A film you stopped is still there when you come back, and your library reconnects by itself."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.6",
     "sections": [
       {

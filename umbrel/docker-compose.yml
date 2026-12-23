@@ -21,7 +21,7 @@ services:
     # way. Pushed 2026-08-24 as a manifest list carrying BOTH linux/amd64 and linux/arm64
     # - Umbrel Home is x86_64 and a Pi-class Umbrel is arm64, and a single-arch image
     # installs on one and fails on the other with an error that says nothing useful.
-    image: ghcr.io/peerloomllc/pearcinema-host:0.1.10@sha256:e2b4e278fcddcd97541b716c3c83b9c1007378f6d54e94779d911e433d3ebbd5
+    image: ghcr.io/peerloomllc/pearcinema-host:0.1.11@sha256:6e2fff6476f0825281f8f397bd6ae0f6898f41cb3ba7166ce96ce971a084dbee
     restart: on-failure
     stop_grace_period: 1m
     network_mode: host

@@ -2,14 +2,14 @@
   "expo": {
     "name": "PearCinema",
     "slug": "pearcinema",
-    "version": "1.1.6",
+    "version": "1.1.7",
     "newArchEnabled": true,
     "orientation": "default",
     "scheme": "pear",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.pearcinema",
-      "versionCode": 1001016,
+      "versionCode": 1001017,
       "permissions": [
         "CAMERA",
         "INTERNET",
@@ -62,7 +62,7 @@
           }
         }
       },
-      "buildNumber": "20"
+      "buildNumber": "21"
     },
     "plugins": [
       "./plugins/with-ios-pod-deployment-target",
