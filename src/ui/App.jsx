@@ -9,6 +9,7 @@
 // with the scanner, and the watch-state heartbeats. Runtimes are SECONDS,
 // positions MILLISECONDS, the suite convention.
 
+import { Fragment } from 'preact'
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks'
 import jsQR from 'jsqr'
 import {
@@ -22,6 +23,8 @@ import {
 import { call, on, haptic } from './bridge'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
+import { whatsNew, boldParts } from './whatsNew'
+import RELEASE_NOTES from '../../whats-new.json'
 
 // Injected by scripts/build-ui.mjs from app.json's version, which is the file a release
 // rewrites. A literal here is how PearTune nearly shipped an App Store build whose About
@@ -40,6 +43,49 @@ const CONTACT_URL = `mailto:${CONTACT_EMAIL}?subject=%5BPearCinema%5D%20Feedback
 const openUrl = (url) => { call('shell.openUrl', { url }).catch(() => {}) }
 const copyText = (text) => call('shell.clipboard', { text }).catch(() => {})
 const SHARE_TEXT = 'PearCinema. Your films and TV, from your own machine or a friend\'s, playable anywhere. No port forwarding, no VPN, no account.\n\nhttps://peerloomllc.com/'
+
+// What's new (../proposals/2026-12-22-whats-new.md in the suite folder): the
+// notes since the last version this phone saw, once after an update, and every
+// version from About. whats-new.json is written by scripts/release.sh,
+// whatsNew.js decides what to show.
+// An iPhone has no Downloads, and App Review turned the app down for naming them
+// (guideline 5.2.3), so its notes leave those lines out.
+const notesFor = (downloads) => (downloads
+  ? RELEASE_NOTES
+  : RELEASE_NOTES
+    .map((e) => ({ ...e, sections: e.sections.map((s) => ({ ...s, items: s.items.filter((i) => !/download/i.test(i)) })).filter((s) => s.items.length) }))
+    .filter((e) => e.sections.length))
+
+function NoteSections ({ sections }) {
+  return sections.map((s) => (
+    <Fragment key={s.title}>
+      <h3>{s.title}</h3>
+      <ul>
+        {s.items.map((item, i) => (
+          <li key={i}>{boldParts(item).map((p, j) => (p.bold ? <b key={j}>{p.text}</b> : p.text))}</li>
+        ))}
+      </ul>
+    </Fragment>
+  ))
+}
+
+function WhatsNew ({ sections, entries, onClose }) {
+  // Seen once it is on screen.
+  useEffect(() => { call('setSettings', { whatsNewSeen: APP_VERSION }).catch(() => {}) }, [])
+  return (
+    <div className='sheetwrap' onClick={onClose}>
+      <div className='sheet notes' role='dialog' aria-label='What’s new in PearCinema' onClick={(e) => e.stopPropagation()}>
+        <h1>What’s new in PearCinema</h1>
+        {sections
+          ? <NoteSections sections={sections} />
+          : entries.map((e) => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
+        <div className='acts'>
+          <button className='primary' onClick={onClose}>OK</button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 const fmtBytes = (n) => {
   const x = Number(n) || 0
@@ -1039,6 +1085,7 @@ export default function App () {
   const [aboutOpen, setAboutOpen] = useState(null)
   const toggleAbout = (id) => setAboutOpen((cur) => (cur === id ? null : id))
   const [donate, setDonate] = useState(false)
+  const [notes, setNotes] = useState(null) // the release notes to show after an update, or 'all' from About
 
   // The profile header's editable claim. Seeded from identity.get; dirty when
   // either field departs from what the server answered.
@@ -1153,7 +1200,13 @@ export default function App () {
   }, [])
 
   useEffect(() => {
-    reload().catch((e) => setErr(e.message))
+    reload().then(async (s) => {
+      // After an update: what changed. Without a library it is a new install.
+      const { whatsNewSeen: seen = null } = await call('getSettings') || {}
+      const next = whatsNew(notesFor(s?.downloads !== false), { version: APP_VERSION, seen, used: !!s?.hosts?.length })
+      if (next.sections) setNotes(next.sections)
+      else if (next.seen && next.seen !== seen) call('setSettings', { whatsNewSeen: next.seen }).catch(() => {})
+    }).catch((e) => setErr(e.message))
     // Asked once, at boot: whether this build carries the demo films cannot change
     // while the app is running.
     call('shell.demoAvailable').then((r) => setDemoAvailable(!!r?.available)).catch(() => {})
@@ -1372,6 +1425,7 @@ export default function App () {
     const offTheme = onSystemThemeChange(() => applyThemePref(loadThemePref(), { persist: false }))
     window.__pearBack = () => {
       const u = uiRef.current
+      if (u.showNotes) return setNotes(null)
       if (u.sheet) return setSheet(null)
       if (u.castSheet) return setCastSheet(null)
       if (u.revoking) return setRevoking(null)
@@ -1398,8 +1452,11 @@ export default function App () {
     }
   }, [])
 
+  // The notes wait for anything else that is open.
+  const showNotes = !!(notes && state?.hosts?.length && !(sheet || castSheet || revoking || clearAsk || relayAsk || askTitle || libMenuOpen || donate || showDisplay || resumeOffer || addingLibrary || title))
   uiRef.current = {
     youView,
+    showNotes,
     sheet: !!sheet,
     castSheet: !!castSheet,
     revoking: !!revoking,
@@ -3304,7 +3361,7 @@ export default function App () {
         </div>
       </Section>
 
-      <div className='version'>v{APP_VERSION}</div>
+      <div className='version'>v{APP_VERSION} · <button className='noteslink' onClick={() => setNotes('all')}>What’s new</button></div>
     </div>
   )
 
@@ -3369,6 +3426,8 @@ export default function App () {
           }}
         />
       </div>
+
+      {showNotes && <WhatsNew sections={notes === 'all' ? null : notes} entries={notesFor(state?.downloads !== false)} onClose={() => setNotes(null)} />}
 
       {sheet && (
         <ActionSheet
