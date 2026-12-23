@@ -90,6 +90,7 @@
       "./plugins/with-android-abis",
       "./plugins/with-gradle-jvmargs",
       "./plugins/with-android-debug-app-id",
+      "./plugins/with-android-no-dependency-list",
       "./plugins/with-android-release-signing",
       "./plugins/with-android-queries",
       "./plugins/with-localhost-cleartext",
