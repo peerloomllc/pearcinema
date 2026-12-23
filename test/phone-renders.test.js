@@ -1336,3 +1336,20 @@ test('AN IPHONE SHOWS NO DOWNLOADS ANYWHERE', async (t) => {
   await h.settle(120)
   assert.doesNotMatch(h.text(), /[Dd]ownload/, 'and nothing in it says download')
 })
+
+test('WHAT\'S NEW LISTS EVERY VERSION, and on an iPhone it names no downloads', async (t) => {
+  const notes = async (extra) => {
+    const h = await open({ 'app.state': { ...defaultAnswers()['app.state'], ...extra } })
+    t.after(() => h.dom.window.close())
+    await h.settle(400)
+    h.click(h.labelled('About'))
+    await h.settle(120)
+    h.click(h.button(/^What’s new$/))
+    await h.settle(120)
+    return h.dom.window.document.querySelector('.sheet.notes').textContent
+  }
+  assert.match(await notes({}), /1\.1\.4/)
+  const ios = await notes({ platform: 'ios', downloads: false })
+  assert.match(ios, /1\.1\.4/)
+  assert.doesNotMatch(ios, /download/i)
+})

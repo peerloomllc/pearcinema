@@ -1,0 +1,147 @@
+[
+  {
+    "version": "1.1.6",
+    "sections": [
+      {
+        "title": "Improvements",
+        "items": [
+          "Smoother library browsing and search on mobile, with faster switches between tabs, filters and searches that no longer flicker back to older results.",
+          "Clearer startup error handling on phones and desktop, showing an error message with a retry button instead of getting stuck on the loading screen.",
+          "More reliable multi-library syncing and faster checks when seeing which libraries are online."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed a crash when automatic library rescans ran on a schedule.",
+          "Fixed the web player saving playback progress several times per second instead of every 15 seconds.",
+          "Fixed the pairing popup not noticing when a code expired and fixed it sometimes showing an already-paired device as newly paired.",
+          "Fixed the Fix Match button not opening on TV show pages and updated open film and show pages right after a match is fixed.",
+          "Fixed casting HEVC videos to compatible DLNA televisions and kept each television's supported formats when falling back from playlists.",
+          "Fixed turning video conversion off so the dashboard no longer promises conversions or burn-in subtitles when conversion is disabled.",
+          "Fixed leftover video conversion processes when scrubbing, cancelling or revoking playback on Apple devices.",
+          "Fixed the \"Look again\" casting message so it counts discovered DLNA televisions too.",
+          "Fixed opening a pairing link on a fresh install looping back into setup right after pairing finished.",
+          "Fixed downloaded films showing as undownloaded until you opened the Downloads tab and fixed offline playback for downloaded films on startup.",
+          "Fixed the Android Back button ignoring open popups and menus.",
+          "Fixed explicit Light or Dark theme choices being overridden when your phone's system theme changed.",
+          "Fixed starting a film after allowing relay playback so it checks your resume position and updates connection status.",
+          "Fixed rapid taps starting duplicate downloads for the same film.",
+          "Fixed removing a non-active library so that library is also notified that your device left.",
+          "Fixed removed or revoked libraries sometimes leaving old titles behind in the combined library view.",
+          "Fixed switching subtitles quickly sometimes showing the wrong subtitle track.",
+          "Fixed \"Stop the background service…\" on macOS silently failing and closing the menu bar icon while leaving the host running.",
+          "Fixed quitting the desktop app twice in a row cutting shutdown short before cleanup finished."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.5",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Setup now walks you through with pictures: a welcome, a choice of whose films you're connecting to and a picture of how to pair your phone with the computer.",
+          "The desktop app now tells you when a new version of PearCinema is out. You'll see it in the tray menu and as a banner on the dashboard, with a link to download it."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed the iPhone app closing as soon as it opened on iOS 27."
+        ]
+      },
+      {
+        "title": "Changes",
+        "items": [
+          "On iPhone and iPad, films can no longer be saved for offline viewing. Streaming works as before. Android is unchanged."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.4",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Leave trailers and disc scraps out of your library. Each library now has a minimum length, chosen on the dashboard, and shorter videos are left out. Nothing on your drive is touched, and a button lists everything left out with its length. Files whose length cannot be read count as short, which is what catches the leftover pieces of a ripped disc."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Films now fill the whole screen on phones and tablets. The clock and the on-screen buttons move out of the way while a film plays, and the picture reaches every edge instead of sitting below a black band. Swipe in from an edge to get the buttons back, and everything returns the moment you close the film."
+        ]
+      },
+      {
+        "title": "Security",
+        "items": [
+          "A show's poster can no longer be fetched by somebody who is not allowed to see that show. Series and season posters were not checked the way film posters were, so a person whose access had been narrowed could still load one they had seen before. The image only, never the film.",
+          "A web page you visit can no longer reach the dashboard running on your own machine. The desktop app leaves its dashboard without a password because it only listens to your own computer, but nothing checked which site a request came from. Now it does, and setups with a password are unchanged."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.3",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Choose what each person can see. On the People page, every person now has a \"Can see\" line: tick the drives or folders they may watch, to any depth, and everything else disappears for them. Tick nothing and they see everything, as before. Films they have already downloaded stay on their phone.",
+          "Decide it when you invite them, not after. Pairing a new device now asks what it will be able to see before it shows you a code, so a device can be limited from the moment it joins. Handing over the whole library asks you to confirm.",
+          "The phone app works sideways, and on tablets. Turn it and the page fills the screen instead of staying a narrow column."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Films and TV shows with unusual filenames now get proper episode numbers. Anime numbered 01, 02, 03, files named only \"E01\", and several other naming styles were being filed with no episode number at all, so they could not be sorted or resumed.",
+          "Specials, OVAs and bonus episodes are now filed under \"Specials\" instead of sitting numberless, and creditless openings and disc menus no longer show up as episodes.",
+          "Films that cannot be read are now named on the dashboard. Previously a damaged or half-copied file simply never appeared in the library, with nothing said anywhere.",
+          "Converting on an NVIDIA graphics card now works with the drivers Linux Mint and Ubuntu ship. The bundled converter needed a newer driver than those systems offer.",
+          "When the video engine test fails, the page now shows what each graphics option said, in plain words, instead of one unexplained error.",
+          "A television waiting on its Media Assistant channel is now named in the phone's TV picker, with the one step needed to fix it.",
+          "Changes to what somebody can see reach their phone in about a second, without needing to refresh."
+        ]
+      },
+      {
+        "title": "Security",
+        "items": [
+          "The file holding this machine's private key for reaching other libraries is no longer readable by other users on the same computer. Reported by a user; it is tightened automatically the next time PearCinema starts."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.2",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Films with Dolby Digital or Dolby Digital Plus sound (common on x265 downloads) now play with sound on Android phones that cannot decode Dolby themselves. The host converts the soundtrack on the way; the picture is untouched.",
+          "If a film ever starts playing with no sound on Android, the app now notices, asks the host for a converted copy and picks up where it was."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "When a Roku is on your network but is not ready for casting, the television picker now names it and tells you the one step needed: install the free Media Assistant channel from the Roku channel store."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.1.1",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed a crash that closed the app after a few minutes of watching. While a film played, the app kept hold of far more of it than it needed, until the phone ran out of memory and shut the app down. It now keeps only the part it is about to play, so a film runs as long as you want to watch it."
+        ]
+      }
+    ]
+  }
+]
