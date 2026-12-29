@@ -117,6 +117,15 @@ function downloadsFor (platform) {
   return String(platform || '').toLowerCase() !== 'ios'
 }
 
+// A GUEST PASS IS FOR WATCHING, NOT FOR KEEPING A COPY (Tim, 2026-12-29). `identity` is
+// the library's answer to identity.get, where expiresAt is set only on a guest pass.
+// Returns what to tell the person, or null. The host refuses media.export to a guest too.
+function guestDownloadRefusal (identity) {
+  return identity?.expiresAt
+    ? 'You have a guest pass for this library, which is for watching only. Films cannot be downloaded with it.'
+    : null
+}
+
 // probe: Array<{ name, mime, hardware, profiles, maxWidth, maxHeight }> from
 // modules/decoder-probe. Returns a declaration, or null when the probe is
 // missing or too broken to trust - a list without hardware H.264 and AAC is a
@@ -235,4 +244,4 @@ function wantsPlaylist (mode, platform, audio = null) {
   return String(platform || '').toLowerCase() === 'ios'
 }
 
-module.exports = { fromProbe, without, withoutAudio, soundRebuilt, STATIC, IOS_STATIC, staticFor, downloadsFor, wantsPlaylist, CONTAINERS }
+module.exports = { fromProbe, without, withoutAudio, soundRebuilt, STATIC, IOS_STATIC, staticFor, downloadsFor, guestDownloadRefusal, wantsPlaylist, CONTAINERS }

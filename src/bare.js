@@ -1070,6 +1070,11 @@ const CONTAINER_MIME = {
 // and download again.
 const downloads = new Map()
 
+async function refuseGuest (c) {
+  const refusal = caps.guestDownloadRefusal(await raced(c.request('identity.get', {})).catch(() => null))
+  if (refusal) throw new Error(refusal)
+}
+
 async function startDownload (itemId) {
   // No Downloads on iOS (capabilities.js downloadsFor). The UI has no button there; this
   // keeps it true for a WebView that is older than the rule.
@@ -1079,6 +1084,10 @@ async function startDownload (itemId) {
   // mode anyway, so this is the seam that keeps the rule true if it ever forgets to.
   if (isDemoId(itemId)) return { ok: true, already: true }
   if (cache.has(itemId)) {
+    // Already here from watching it. Out of reach, nobody can say whether this is a guest,
+    // and a member on a plane must still be able to keep it without waiting.
+    const lib = owners.get(String(itemId)) || H.activeHost(hostsState)?.libraryId
+    if ([...connectedLibs()].includes(lib)) await refuseGuest(await clientForId(itemId))
     cache.setPinned(itemId, true)
     emit('download:done', { itemId })
     return { ok: true, already: true }
@@ -1107,6 +1116,7 @@ async function startDownload (itemId) {
       e.code = 'ERELAYED'
       throw e
     }
+    await refuseGuest(c)
 
     const item = await c.get({ id: srcId })
     if (aborted) { downloads.delete(itemId); return { ok: true, cancelled: true } }

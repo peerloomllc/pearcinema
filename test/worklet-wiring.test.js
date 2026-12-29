@@ -153,3 +153,14 @@ test('A CHANGE IN ONE LIBRARY RE-READS ONE LIBRARY, not all of them', () => {
   // A library that goes away must not be served from the cache.
   assert.match(src, /lastCatalogs\.delete\(libraryId\)/)
 })
+
+test('NO PATH INTO A DOWNLOAD SKIPS THE GUEST RULE', () => {
+  const at = src.indexOf('async function startDownload (itemId)')
+  const body = src.slice(at, src.indexOf('\nasync function', at + 10))
+  // A film watched to the end is already on the phone, so keeping it is only a pin.
+  const pin = body.indexOf('cache.setPinned(itemId, true)')
+  const kept = body.indexOf('await refuseGuest(await clientForId(itemId))')
+  assert.ok(kept > 0 && kept < pin, 'asked before a cached film is kept')
+  const fetched = body.indexOf('await refuseGuest(c)')
+  assert.ok(fetched > pin && fetched < body.indexOf('media.decide'), 'and before a new one is fetched')
+})

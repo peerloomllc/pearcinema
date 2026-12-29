@@ -11,6 +11,7 @@ const assert = require('node:assert/strict')
 const { Readable } = require('stream')
 
 const { createMethods } = require('../host/methods')
+const { RemoteDownloads } = require('../host/remote-downloads')
 const items = require('../host/items')
 
 const FILMS = '/srv/films'
@@ -117,6 +118,29 @@ test('A NARROWED PERSON SEES A SMALLER LIBRARY, and it is the same answer everyw
   // And the same calls work for a film they may see, so this is a rule and not a wall.
   assert.ok(await m['media.decide'](ctxFor(KIDS, { itemId: 'frozen' })))
   assert.ok((await m['subtitle.list'](ctxFor(KIDS, { itemId: 'frozen' }))).items.length)
+})
+
+test('a guest pass can watch a film but not fetch it converted for keeps', async () => {
+  const guest = { scope: 'full', paths: null, expiresAt: Date.now() + 3600e3 }
+  const m = methodsWith()
+  assert.ok(await m['media.decide'](ctxFor(guest, { itemId: 'blade' })))
+  await assert.rejects(m['media.export'](ctxFor(guest, { itemId: 'blade' })), { code: 'FORBIDDEN' })
+  assert.deepEqual(await m['media.export'](ctxFor(EVERYTHING, { itemId: 'blade' })), { direct: true })
+  // The dashboard can make a guest permanent while they are connected, and the other way
+  // round: the current grant decides, not the one from when they connected.
+  const madePermanent = methodsWith({ grants: { get: async () => ({ ...guest, expiresAt: null }) } })
+  assert.deepEqual(await madePermanent['media.export'](ctxFor(guest, { itemId: 'blade' })), { direct: true })
+})
+
+test('a computer with a guest pass keeps no films of that library either', async () => {
+  const asked = []
+  const remote = (expiresAt) => ({
+    call: async (lib, method) => { asked.push(method); return method === 'identity.get' ? { expiresAt } : null }
+  })
+  const dl = (expiresAt) => new RemoteDownloads({ dataDir: '/nonexistent', remote: remote(expiresAt) })
+  await assert.rejects(dl(Date.now() + 3600e3).start('lib', 'blade'), /guest pass/)
+  assert.deepEqual(asked, ['identity.get'], 'refused before anything is fetched')
+  await assert.rejects(dl(null).start('lib', 'blade'), /no such item/, 'a member gets as far as the film')
 })
 
 test('a television is the owner\'s, but the FILM still has to be visible', async () => {
