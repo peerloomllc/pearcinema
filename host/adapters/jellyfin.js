@@ -46,7 +46,7 @@ const TICKS_PER_SECOND = 10_000_000
 // shim needs as a content-length before a player will let anyone seek, and it
 // carries MediaStreams, which is where the container and codec facts live.
 const LEAF_FIELDS = 'MediaSources,MediaStreams,ParentId,ProductionYear,Path,DateCreated,Overview,Genres'
-const CONTAINER_FIELDS = 'ProductionYear,ChildCount,RecursiveItemCount,ParentId,DateCreated,Overview,Genres'
+const CONTAINER_FIELDS = 'ProductionYear,ChildCount,RecursiveItemCount,ParentId,Path,DateCreated,Overview,Genres'
 
 // Canonical sort key -> Jellyfin SortBy. Every key tie-breaks toward SortName, so a
 // year-sorted list is still stable and alphabetical within equal values.
@@ -66,6 +66,14 @@ const sortOrder = (order) => (order === 'desc' ? 'Descending' : 'Ascending')
 // same PGS tracks off the same disk, and two lists that drift would mean one source
 // offering a track the other refuses. Re-exported below, where the tests read them.
 const { TEXT_SUBTITLE_CODECS, IMAGE_SUBTITLE_CODECS } = require('../subtitles')
+
+// One id as one segment of a Jellyfin address, or null if it is not one. The same
+// check as PearTune's adapter.
+function safeSeg (v) {
+  const s = String(v ?? '')
+  if (!s || s === '.' || s === '..' || s.includes('/') || s.includes('\\')) return null
+  return encodeURIComponent(s)
+}
 
 class JellyfinAdapter {
   // `ids` is the protocol's id factory (protocol.ids). Passed in rather than
@@ -327,14 +335,22 @@ class JellyfinAdapter {
   async rootsForSharing () {
     if (this._roots) return this._roots
     const body = await this._call('/Library/VirtualFolders', {}).catch(() => null)
+    // No answer is not an answer of "none": ask again next time.
+    if (!Array.isArray(body)) return []
     const out = []
-    for (const lib of Array.isArray(body) ? body : []) {
+    for (const lib of body) {
       for (const loc of lib.Locations || []) {
         out.push({ root: String(loc), label: (lib.Locations || []).length > 1 ? `${lib.Name} (${loc})` : lib.Name, holds: lib.CollectionType === 'tvshows' ? 'shows' : lib.CollectionType === 'movies' ? 'movies' : 'auto' })
       }
     }
     this._roots = out
     return out
+  }
+
+  // Whose poster this is, for the same visibility check the item itself gets. The
+  // poster id is Jellyfin's own item id, so ours follows from it.
+  itemForArt (artId) {
+    return safeSeg(artId) ? this.ids.itemId(this.libraryId, this.kind, String(artId)) : null
   }
 
   // THE FOLDERS UNDER A PREFIX, one level. Jellyfin has no folder listing by path, so
@@ -500,12 +516,13 @@ class JellyfinAdapter {
   }
 
   async art ({ artId, size } = {}) {
-    if (!artId) return null
+    const seg = safeSeg(artId)
+    if (!seg) return null
     await this._auth()
 
     // maxWidth, not fillWidth: fill CROPS to the box, and cropping a film poster to
     // a square tile is a thing to do to a photo, not to a poster.
-    const url = this._url(`/Items/${artId}/Images/Primary`, {
+    const url = this._url(`/Items/${seg}/Images/Primary`, {
       maxWidth: size || undefined,
       quality: 90
     })
@@ -564,12 +581,13 @@ class JellyfinAdapter {
     if (!remote) return null
 
     const [sourceId, index] = String(subtitleId).split(':')
-    if (!sourceId || index === undefined) return null
+    const source = safeSeg(sourceId)
+    if (!source || !/^\d+$/.test(index || '')) return null
 
     await this._auth()
     // Jellyfin converts a text track to SRT for us. An image track answers an error
     // here, which is why subtitles() marks those unplayable before anyone asks.
-    const url = this._url(`/Videos/${remote}/${sourceId}/Subtitles/${index}/Stream.srt`, {})
+    const url = this._url(`/Videos/${safeSeg(remote)}/${source}/Subtitles/${index}/Stream.srt`, {})
     const res = await this._fetch(url, { headers: this._authHeaders() })
     if (!res.ok) return null
     return res.body
@@ -589,7 +607,7 @@ class JellyfinAdapter {
     const remote = await this._remoteId(itemId)
     if (!remote) return null
 
-    const url = this._url(`/Videos/${remote}/stream`, { static: true })
+    const url = this._url(`/Videos/${safeSeg(remote)}/stream`, { static: true })
 
     await this._auth()
     const headers = this._authHeaders()
@@ -618,7 +636,7 @@ class JellyfinAdapter {
     if (!remote) return null
     await this._auth()
     return {
-      input: this._url(`/Videos/${remote}/stream`, { static: true }),
+      input: this._url(`/Videos/${safeSeg(remote)}/stream`, { static: true }),
       headers: this._authHeaders()
     }
   }

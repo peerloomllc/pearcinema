@@ -32,6 +32,7 @@ class RemoteDownloads {
     this.remote = remote
     this.log = log
     this.live = new Map() // itemId -> { lib, title, cancel, got: () => n, size, approx }
+    this.failed = new Map() // itemId -> { lib, title, error }, until it is tried again or dismissed
     this.meta = this._read()
     this._sweep()
   }
@@ -42,7 +43,49 @@ class RemoteDownloads {
 
   _write () {
     fs.mkdirSync(this.dir, { recursive: true })
-    fs.writeFileSync(this.metaFile, JSON.stringify(this.meta))
+    // Beside it and then over it, so a full disk cannot leave half a list behind.
+    fs.writeFileSync(this.metaFile + '.part', JSON.stringify(this.meta))
+    fs.renameSync(this.metaFile + '.part', this.metaFile)
+  }
+
+  // The film is in place, so list it. The list itself can be what no longer fits.
+  _keep (itemId, row, data) {
+    this.meta[itemId] = row
+    try {
+      this._write()
+    } catch (e) {
+      delete this.meta[itemId]
+      fs.rmSync(path.join(this.dir, row.file), { force: true })
+      this._fail(itemId, row, e)
+      return
+    }
+    this.log('downloads:done', data)
+  }
+
+  _fail (itemId, { lib, title }, e) {
+    const error = e.code === 'ENOSPC'
+      ? 'There is not enough space on this computer, so the download stopped.'
+      : 'This computer could not save the file, so the download stopped.'
+    this.failed.set(itemId, { lib, title: title || '', error })
+    this.log('downloads:failed', { itemId, reason: e.message })
+  }
+
+  // The partial file. A write that fails stops the transfer and is kept for the list.
+  _writer (part, itemId, lib, item) {
+    const ws = fs.createWriteStream(part)
+    ws.on('error', (e) => {
+      this._fail(itemId, { lib, title: item.title }, e)
+      this.live.get(itemId)?.cancel()
+    })
+    return ws
+  }
+
+  async _checkSpace (size) {
+    fs.mkdirSync(this.dir, { recursive: true })
+    const s = await fs.promises.statfs(this.dir).catch(() => null)
+    if (!s || size <= s.bavail * s.bsize) return
+    const gb = (n) => (n / 1e9).toFixed(1) + ' GB'
+    throw new Error(`There is not enough space on this computer. This needs ${gb(size)} and ${gb(s.bavail * s.bsize)} is free.`)
   }
 
   _sweep () {
@@ -75,6 +118,9 @@ class RemoteDownloads {
         converting: !!l.approx
       })
     }
+    for (const [itemId, f] of this.failed) {
+      if (!this.live.has(itemId)) out.push({ itemId, ...f, downloading: false })
+    }
     const done = Object.entries(this.meta)
       .map(([itemId, r]) => ({ itemId, ...r, downloading: false }))
       .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
@@ -85,6 +131,7 @@ class RemoteDownloads {
     itemId = String(itemId)
     if (this.meta[itemId]) return { ok: true, already: true }
     if (this.live.has(itemId)) return { ok: true, running: true }
+    this.failed.delete(itemId)
 
     // A guest pass is for watching. The phone has the same rule (src/capabilities.js).
     const me = await this.remote.call(lib, 'identity.get', {}).catch(() => null)
@@ -103,6 +150,7 @@ class RemoteDownloads {
     const verdict = await this.remote.call(lib, 'media.decide', { itemId, capabilities: caps }).catch(() => null)
     const c = await this.remote.connected(lib)
     if (verdict?.mode === 'transcode') return this._startExport({ c, lib, itemId, item, caps, verdict })
+    if (item.media?.size) await this._checkSpace(item.media.size)
     return this._startRaw({ c, lib, itemId, item })
   }
 
@@ -128,7 +176,7 @@ class RemoteDownloads {
     const file = itemId.replace(/[^a-z0-9]/gi, '') + '.' + ext
     fs.mkdirSync(this.dir, { recursive: true })
     const part = path.join(this.dir, file + '.part')
-    const ws = fs.createWriteStream(part)
+    const ws = this._writer(part, itemId, lib, item)
 
     let got = 0
     const p = c.streamTo({ itemId, offset: 0, length: size }, (chunk) => {
@@ -138,16 +186,15 @@ class RemoteDownloads {
     this.live.set(itemId, { lib, title: item.title || '', cancel: () => p.cancel?.(), got: () => got, size })
     p.then((out) => {
       this.live.delete(itemId)
-      ws.end(() => {
+      ws.end((err) => {
+        if (err) return fs.rmSync(part, { force: true })
         if (out?.cancelled || got !== size) {
           fs.rmSync(part, { force: true })
           this.log('downloads:failed', { itemId, reason: out?.cancelled ? 'cancelled' : 'incomplete' })
           return
         }
         fs.renameSync(part, path.join(this.dir, file))
-        this.meta[itemId] = { ...this._baseRow(lib, item), file, size, media: item.media, savedAt: Date.now() }
-        this._write()
-        this.log('downloads:done', { itemId, size })
+        this._keep(itemId, { ...this._baseRow(lib, item), file, size, media: item.media, savedAt: Date.now() }, { itemId, size })
       })
     }).catch((e) => {
       this.live.delete(itemId)
@@ -173,7 +220,7 @@ class RemoteDownloads {
     const file = itemId.replace(/[^a-z0-9]/gi, '') + '.mp4'
     fs.mkdirSync(this.dir, { recursive: true })
     const part = path.join(this.dir, file + '.part')
-    const ws = fs.createWriteStream(part)
+    const ws = this._writer(part, itemId, lib, item)
 
     let got = 0
     const p = c.request('media.export', { itemId, capabilities: caps }, {
@@ -187,7 +234,8 @@ class RemoteDownloads {
     this.live.set(itemId, { lib, title: item.title || '', cancel: () => p.cancel?.(), got: () => Math.min(got, Math.round(est * 0.99)), size: est, approx: true })
     p.then((out) => {
       this.live.delete(itemId)
-      ws.end(() => {
+      ws.end((err) => {
+        if (err) return fs.rmSync(part, { force: true })
         if (out?.cancelled) {
           fs.rmSync(part, { force: true })
           this.log('downloads:failed', { itemId, reason: 'cancelled' })
@@ -210,7 +258,7 @@ class RemoteDownloads {
         // and a wrong audio tag buys a pointless rebuild on every play. The
         // guess remains only as the fallback for a missing ffprobe.
         probeFile(final, { ffprobe: ffmpegBin.ffprobe() }).catch(() => null).then((probed) => {
-          this.meta[itemId] = {
+          this._keep(itemId, {
             ...this._baseRow(lib, item),
             file,
             size,
@@ -232,9 +280,7 @@ class RemoteDownloads {
                   size
                 },
             savedAt: Date.now()
-          }
-          this._write()
-          this.log('downloads:done', { itemId, size, converted: true })
+          }, { itemId, size, converted: true })
         })
       })
     }).catch((e) => {
@@ -256,6 +302,7 @@ class RemoteDownloads {
     itemId = String(itemId)
     const l = this.live.get(itemId)
     if (l) l.cancel()
+    this.failed.delete(itemId)
     const r = this.meta[itemId]
     if (r) {
       fs.rmSync(path.join(this.dir, r.file), { force: true })
@@ -269,6 +316,7 @@ class RemoteDownloads {
   // never be routed again is disk spent on a film with no way to play it.
   removeLib (lib) {
     for (const l of this.live.values()) { if (l.lib === lib) l.cancel() }
+    for (const [itemId, f] of this.failed) { if (f.lib === lib) this.failed.delete(itemId) }
     for (const [itemId, r] of Object.entries(this.meta)) {
       if (r.lib === lib) this.remove(itemId)
     }

@@ -145,7 +145,9 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
       const r = await api('/api/downloads')
       if (!live) return
       const row = (r.items || []).find(d => d.itemId === item.id) || null
-      setDl(row)
+      // A download that stopped is not a copy: say why, and offer it again.
+      if (row?.error) setDlErr(row.error)
+      setDl(row?.error ? null : row)
       setDlKnown(true)
       if (row?.downloading) t = setTimeout(look, 2000)
     }

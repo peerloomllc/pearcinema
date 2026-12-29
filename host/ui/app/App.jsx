@@ -222,7 +222,7 @@ function DownloadsCard ({ remotes, onPlay, embedded = false }) {
                     </span>
                   </span>
                   )
-                : <span class='rowsub'>{fmtSize(d.size)} · from {nameOf(d.lib)}</span>}
+                : <span class='rowsub'>{d.error || `${fmtSize(d.size)} · from ${nameOf(d.lib)}`}</span>}
             </span>
             <span class='rowctl'>
               {d.downloading
@@ -234,11 +234,15 @@ function DownloadsCard ({ remotes, onPlay, embedded = false }) {
                   )
                 : (
                   <>
-                    <button class='iconbtn primary' aria-label={`Play ${d.title || 'this'}`} title='Play' onClick={() => onPlay(d)}>
-                      <Play size={18} />
-                    </button>
+                    {!d.error && (
+                      <button class='iconbtn primary' aria-label={`Play ${d.title || 'this'}`} title='Play' onClick={() => onPlay(d)}>
+                        <Play size={18} />
+                      </button>
+                    )}
                     <button
-                      class='iconbtn danger' aria-label={`Delete ${d.title || 'this'} from this machine`} title='Delete from this machine'
+                      class='iconbtn danger'
+                      aria-label={d.error ? `Remove ${d.title || 'this'} from the list` : `Delete ${d.title || 'this'} from this machine`}
+                      title={d.error ? 'Remove from the list' : 'Delete from this machine'}
                       onClick={async () => { await api('/api/downloads/remove', { itemId: d.itemId }); setTick(t => t + 1) }}
                     ><Trash size={17} /></button>
                   </>

@@ -75,17 +75,23 @@ function viewOf (adapter, grant) {
     const loc = typeof adapter.locationOf === 'function' ? adapter.locationOf(item.id, item) : null
     return visibleTo(grant, loc)
   }
+  // The library's folders come first: Jellyfin has to be asked for its own, and until
+  // it answers nothing can be placed and everything reads as hidden.
+  const roots = async () => { if (typeof adapter.rootsForSharing === 'function') await adapter.rootsForSharing() }
   const view = Object.create(adapter)
   view.visible = see
   view.list = async (args = {}) => {
+    await roots()
     const page = await adapter.list({ ...args, visible: see })
     return { ...page, items: (page?.items || []).filter(see) }
   }
   view.get = async (args = {}) => {
+    await roots()
     const item = await adapter.get(args)
     return see(item) ? item : null
   }
   view.search = async (args = {}) => {
+    await roots()
     const out = await adapter.search(args)
     return { ...out, items: (out?.items || []).filter(see) }
   }
