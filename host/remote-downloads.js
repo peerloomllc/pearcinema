@@ -86,6 +86,10 @@ class RemoteDownloads {
     if (this.meta[itemId]) return { ok: true, already: true }
     if (this.live.has(itemId)) return { ok: true, running: true }
 
+    // A guest pass is for watching. The phone has the same rule (src/capabilities.js).
+    const me = await this.remote.call(lib, 'identity.get', {}).catch(() => null)
+    if (me?.expiresAt) throw new Error('This computer has a guest pass for that library, which is for watching only. Films cannot be downloaded with it.')
+
     const item = await this.remote.call(lib, 'library.get', { id: itemId })
     if (!item) throw new Error('no such item on that library')
 

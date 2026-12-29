@@ -260,6 +260,9 @@ function createMethods ({ getAdapter, getLibraryName, grants = null, getSourceEr
       if (!media || !media.export) throw ctx.notFound('this host cannot convert for download')
       if (!ctx.params.itemId) throw ctx.badParams('itemId required')
       if (!(await canSee(ctx, ctx.params.itemId))) throw ctx.notFound('no such item')
+      const row = (grants ? await grants.get(ctx.deviceKey) : null) || ctx.grant
+      // A guest pass is for watching, not for keeping a copy (Tim, 2026-12-29).
+      if (row?.expiresAt) throw ctx.forbidden('a guest pass cannot download')
       let out
       try {
         out = await media.export({

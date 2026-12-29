@@ -1816,6 +1816,7 @@ export default function App () {
   // Keeping a copy on this phone, from wherever it is asked for - the long-press
   // sheet and the film's own page. One copy of the words, one copy of the rule.
   const toggleDownload = (i, want) => {
+    setErr('')
     if (want) {
       call('download.start', { itemId: i.id })
         .then(() => { setDlIds((x) => new Set(x).add(i.id)); say('Downloading. Watch it in You, Downloads') })
@@ -3257,8 +3258,8 @@ export default function App () {
         <p>
           The machine does not have to be yours. Whoever runs a library can let a
           friend or family member in, each as their own person with their own
-          devices, watchlist and resume points. No login to pass around, and no
-          copy of a single file.
+          devices, watchlist and resume points. No login to pass around, and a
+          guest pass is for watching only.
         </p>
         <p>
           The server keeps the list of which devices are allowed in, and can cut one

@@ -46,7 +46,8 @@ description: |
   whatever they were watching, and no login to pass around. The owner sees every
   device and can revoke one, or everything one person holds, within seconds -
   mid-film, not "on next login", and it stops a television that device had
-  started. Nobody who is let in ever receives a copy of a file.
+  started. The people let in can keep a film on their phone to watch offline. A
+  guest pass is for watching only.
 
   Two things worth stating plainly. First, PearCinema needs that machine running
   the free PearCinema host - it is the source of the films, so this is not a

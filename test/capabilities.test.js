@@ -349,3 +349,9 @@ test('an iPhone has no Downloads, and everything else keeps them', () => {
   assert.strictEqual(caps.downloadsFor('android'), true)
   assert.strictEqual(caps.downloadsFor(undefined), true)
 })
+
+test('A GUEST PASS IS FOR WATCHING ONLY', () => {
+  assert.match(caps.guestDownloadRefusal({ expiresAt: Date.now() + 3600e3 }), /guest pass/)
+  assert.strictEqual(caps.guestDownloadRefusal({ expiresAt: null }), null, 'somebody let in for good')
+  assert.strictEqual(caps.guestDownloadRefusal(null), null, 'a library that did not answer')
+})
