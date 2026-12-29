@@ -389,6 +389,12 @@ class PearCinemaHost {
             return t.art({ artId, ...rest })
           }
         }
+        // A poster from the online cache belongs to an item like any other.
+        if (p === 'itemForArt') {
+          return (artId) => String(artId || '').startsWith('tmdb:')
+            ? String(artId).slice('tmdb:'.length)
+            : (t.itemForArt?.(artId) || null)
+        }
         const v = t[p]
         return typeof v === 'function' ? v.bind(t) : v
       }

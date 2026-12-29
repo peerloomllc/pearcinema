@@ -179,3 +179,16 @@ test("a narrowed person's own shelves drop the rows they may no longer see, and 
   const ids = (favs.items || []).map((i) => i.id ?? i.itemId)
   assert.ok(!ids.includes('blade'))
 })
+
+test('a poster from the online cache is hidden with its film too', async () => {
+  const { PearCinemaHost } = require('../host/server')
+  const enricher = { decorate: (i) => i, artStream: (artId) => Readable.from([artId]) }
+  const decorated = PearCinemaHost.prototype._decorated.call({ enricher }, adapter())
+  const methods = createMethods({ getAdapter: () => decorated, getLibraryName: () => 'Films' })
+  const sam = { scope: 'full', deviceKey: 'dev1', paths: [{ root: FILMS, rel: 'kids' }] }
+
+  assert.ok(await methods['art.get'](ctxFor(sam, { artId: 'tmdb:frozen' })))
+  await assert.rejects(methods['art.get'](ctxFor(sam, { artId: 'tmdb:blade' })), { code: 'NOT_FOUND' })
+  await assert.rejects(methods['art.get'](ctxFor(sam, { artId: 'art-blade' })), { code: 'NOT_FOUND' }, 'and the library s own posters still are')
+  assert.ok(await methods['art.get'](ctxFor({ scope: 'full', deviceKey: 'dev1', paths: null }, { artId: 'tmdb:blade' })))
+})

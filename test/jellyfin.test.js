@@ -526,3 +526,79 @@ test('the adapter refuses to be built without the protocol id factory', () => {
 async function ourId (a, remote) {
   return protocol.ids.itemId(LIB, 'jellyfin', remote)
 }
+
+// --- ids, posters and folders (2026-12-29) ------------------------------------
+
+test('an id is one id: anything else asks the server for nothing', async () => {
+  const { a, calls } = adapter({ items: LIBRARY })
+  await a.list({ type: 'movies' })
+  const itemId = a._ourId('jf-metropolis')
+  const before = calls.length
+
+  for (const bad of ['a/b', 'a\\b', '..', '.', '']) {
+    assert.equal(await a.art({ artId: bad }), null)
+    assert.equal(await a.subtitle({ itemId, subtitleId: `${bad}:3` }), null)
+    assert.equal(a.itemForArt(bad), null)
+  }
+  assert.equal(await a.subtitle({ itemId, subtitleId: 'src-metro:three' }), null)
+  assert.equal(calls.length, before)
+
+  // What is left is escaped, so it stays one part of the address.
+  await a.art({ artId: 'x?y#z' })
+  assert.equal(calls.at(-1).path, '/Items/x%3Fy%23z/Images/Primary')
+})
+
+// Two films in two folders, and the folder list a Jellyfin gives its own login.
+function twoFolders ({ folders = true } = {}) {
+  const FILMS = [
+    { Id: 'jf-kids', Type: 'Movie', Name: 'Kids Film', Path: '/media/Kids/Kids Film/k.mkv', ImageTags: { Primary: 'a' } },
+    { Id: 'jf-other', Type: 'Movie', Name: 'Other Film', Path: '/media/Other/Other Film/o.mkv', ImageTags: { Primary: 'b' } }
+  ]
+  const s = server({ items: FILMS })
+  const state = { folders }
+  const fetchImpl = async (url, opts) => {
+    if (new URL(url).pathname !== '/Library/VirtualFolders') return s.fetchImpl(url, opts)
+    if (!state.folders) return { ok: false, status: 503, json: async () => ({}) }
+    return { ok: true, status: 200, json: async () => [{ Name: 'Films', Locations: ['/media'], CollectionType: 'movies' }] }
+  }
+  const a = new JellyfinAdapter({ url: 'http://jelly.local:8096', username: 'tim', password: 'pw', libraryId: LIB, ids: protocol.ids, fetchImpl })
+  const methods = require('../host/methods').createMethods({ getAdapter: () => a, getLibraryName: () => 'x' })
+  const call = async (name, params, paths = [{ root: '/media', rel: 'Kids' }]) => {
+    let sent = null
+    const out = await methods[name]({
+      params,
+      grant: { deviceKey: 'd', scope: 'full', paths },
+      badParams: (m) => new Error('bad: ' + m),
+      notFound: (m) => new Error('not found: ' + m),
+      stream: async (b) => { sent = b }
+    })
+    return sent || out
+  }
+  return { a, call, state }
+}
+
+test('a person limited to a folder sees it on a host that has just started', async () => {
+  const { call } = twoFolders()
+  assert.deepEqual((await call('library.list', { type: 'movies' })).items.map(i => i.title), ['Kids Film'])
+})
+
+test('shows and seasons are asked for WITH their path, or a limited person sees none of them', async () => {
+  const { a, calls } = adapter({ items: LIBRARY })
+  await a.list({ type: 'series' })
+  await a.list({ type: 'seasons' })
+  for (const c of calls.filter(c => c.path === '/Items')) assert.ok(c.params.Fields.split(',').includes('Path'))
+})
+
+test('a Jellyfin that cannot name its folders yet is asked again', async () => {
+  const { call, state } = twoFolders({ folders: false })
+  assert.deepEqual((await call('library.list', { type: 'movies' })).items, [])
+  state.folders = true
+  assert.deepEqual((await call('library.list', { type: 'movies' })).items.map(i => i.title), ['Kids Film'])
+})
+
+test('a poster follows its film: shown with it, hidden with it', async () => {
+  const { call } = twoFolders()
+  assert.equal(await call('art.get', { artId: 'jf-kids' }), 'IMAGE')
+  await assert.rejects(call('art.get', { artId: 'jf-other' }), /not found/)
+  assert.equal(await call('art.get', { artId: 'jf-other' }, null), 'IMAGE', 'nothing is hidden from somebody who sees everything')
+})

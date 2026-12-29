@@ -174,6 +174,20 @@ function toNodeStream (stream) {
   return typeof stream.pipe === 'function' ? stream : Readable.fromWeb(stream)
 }
 
+// How much of a friend's film is asked for at a time, the size the phone's player uses
+// (@peerloom/client shim.js). The next piece waits for the browser to take this one.
+const REMOTE_WINDOW = 8 * 1024 * 1024
+
+// Resolves once the browser has taken what it was given, or has gone.
+function drained (res) {
+  if (!res.writableNeedDrain) return Promise.resolve()
+  return new Promise((resolve) => {
+    const go = () => { res.off('drain', go); res.off('close', go); resolve() }
+    res.once('drain', go)
+    res.once('close', go)
+  })
+}
+
 // The container's MIME type. NOT a playability claim: a browser is free to refuse
 // video/x-matroska, and it will. This only labels the bytes honestly so the browser
 // can make its own decision, which is the whole point of using it as a second
@@ -676,6 +690,7 @@ async function startDashboard ({
           'cache-control': 'private, max-age=300'
         })
         res.on('close', () => stream.destroy?.())
+        stream.on('error', () => res.destroy())
         return stream.pipe(res)
       }
 
@@ -753,6 +768,7 @@ async function startDashboard ({
           const stream = toNodeStream(await host.openStream({ itemId: String(id) }))
           if (!stream) return res.end()
           res.on('close', () => stream.destroy?.())
+          stream.on('error', () => res.destroy())
           return stream.pipe(res)
         }
 
@@ -781,6 +797,7 @@ async function startDashboard ({
         // A browser abandons a range the instant the user drags the scrubber. Without
         // this every seek leaks a file handle, and a two-hour film gets scrubbed a lot.
         res.on('close', () => stream.destroy?.())
+        stream.on('error', () => res.destroy())
         return stream.pipe(res)
       }
 
@@ -1637,15 +1654,29 @@ async function startDashboard ({
 
           const c = await remote.connected(lib)
           let dead = false
-          const p = c.streamTo({ itemId: String(id), offset: start, length }, (chunk) => {
-            if (dead) return
-            try { res.write(chunk) } catch { dead = true }
-          })
+          let cancel = null
           // A browser abandons a range the instant the viewer drags the scrubber;
           // cancelling on the wire is what frees the friend's disk read.
-          res.on('close', () => { dead = true; try { p.cancel?.() } catch {} })
-          try { await p } catch {}
-          if (!dead) { try { res.end() } catch {} }
+          res.on('close', () => { dead = true; try { cancel?.() } catch {} })
+          let sent = 0
+          try {
+            while (sent < length && !dead) {
+              const before = sent
+              const p = c.streamTo({
+                itemId: String(id), offset: start + sent, length: Math.min(REMOTE_WINDOW, length - sent)
+              }, (chunk) => {
+                if (dead) return
+                sent += chunk.length
+                try { res.write(chunk) } catch { dead = true }
+              })
+              cancel = p.cancel || null
+              await p
+              if (sent === before) break
+              await drained(res)
+            }
+          } catch {}
+          // Cut short is not finished: the browser asks again for the rest.
+          if (!dead) { if (sent < length) res.destroy(); else res.end() }
           return
         }
 

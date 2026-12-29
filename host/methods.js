@@ -165,7 +165,9 @@ function createMethods ({ getAdapter, getLibraryName, grants = null, getSourceEr
       if (!ctx.params.artId) throw ctx.badParams('artId required')
       // A poster is a film: an art id belongs to an item, so a narrowed person
       // asking for a hidden film's poster gets the same nothing the list gave them.
-      const owner = typeof getAdapter().itemForArt === 'function' ? getAdapter().itemForArt(String(ctx.params.artId)) : null
+      // Only a narrowed grant has anything hidden, and with Jellyfin the check is a
+      // request of its own, so everybody else is spared it.
+      const owner = visibility.narrowed(ctx.grant) && typeof getAdapter().itemForArt === 'function' ? getAdapter().itemForArt(String(ctx.params.artId)) : null
       if (owner && !(await canSee(ctx, owner))) throw ctx.notFound('no artwork')
       const stream = await adapterFor(ctx).art({
         artId: String(ctx.params.artId),
