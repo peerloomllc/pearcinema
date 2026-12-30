@@ -757,7 +757,16 @@ function adoptCatalogs (catalogs) {
 // The cold cache: last run's catalogs, so a launch renders the blend instantly
 // and refreshes behind it. Stale is fine - it is the same staleness a single
 // host's first paint always had.
-try { adoptCatalogs(JSON.parse(fs.readFileSync(CATALOGS_FILE, 'utf8'))) } catch {}
+// Only libraries this phone still has: one removed just before the app stopped must not
+// bring its films back.
+try { adoptCatalogs(JSON.parse(fs.readFileSync(CATALOGS_FILE, 'utf8')).filter((c) => hostRow(c.libraryId))) } catch {}
+
+function saveCatalogs (catalogs) {
+  try {
+    fs.mkdirSync(MERGED_DIR, { recursive: true })
+    fs.writeFileSync(CATALOGS_FILE, JSON.stringify(catalogs))
+  } catch {}
+}
 
 // One host's ENTIRE catalog: movies and series paged to exhaustion, episodes
 // walked per series. Personal scale - the Umbrel's 2,746 episodes arrive in a
@@ -824,10 +833,7 @@ async function buildMerged (reason, only = null) {
     const liveCats = cats.filter((c) => valid.has(c.libraryId))
     if (!liveCats.length && reason !== 'access-revoked' && reason !== 'removed') return
     adoptCatalogs(liveCats)
-    try {
-      fs.mkdirSync(MERGED_DIR, { recursive: true })
-      fs.writeFileSync(CATALOGS_FILE, JSON.stringify(liveCats))
-    } catch {}
+    saveCatalogs(liveCats)
     log('merged:built', { reason, only: only || undefined, reused: only ? reusable : undefined, hosts: liveCats.length, movies: mergedIndex.movies.length, series: mergedIndex.series.length, episodes: mergedIndex.episodes.length })
     emit('merged:changed', { reason })
   })().finally(() => {
@@ -1676,6 +1682,20 @@ const methods = {
         const { removed, bytes, untagged } = artStore.removeLibrary(leaving.libraryId)
         log('art:reclaimed', { libraryId: leaving.libraryId, removed, bytes, untagged })
       } catch (e) { log('art:reclaim-failed', { err: e.message }) }
+      // Its films too, kept or left over from watching: nothing on this phone could list
+      // them any more, and they would go on taking up room.
+      try {
+        const gone = Object.entries(cache.index || {}).filter(([, e]) => e.library === leaving.libraryId).map(([id]) => id)
+        const { removed, bytes } = cache.removeLibrary(leaving.libraryId)
+        const dlMeta = readDlMeta()
+        for (const id of gone) delete dlMeta[id]
+        writeDlMeta(dlMeta)
+        for (const itemId of gone) emit('download:removed', { itemId })
+        log('films:reclaimed', { libraryId: leaving.libraryId, removed, bytes })
+      } catch (e) { log('films:reclaim-failed', { err: e.message }) }
+      // The answers given about it. A shelf narrowed to a library that is gone is empty.
+      if (libraryFilter() === leaving.libraryId) writeSettings({ ...readSettings(), libraryFilter: '_all' })
+      if (relayConsentFor(leaving.libraryId) !== 'ask') setRelayConsent(leaving.libraryId, 'ask')
       // And the note that this library revoked us, which is about a row that no longer
       // exists. Pairing clears it too; this stops a verdict outliving the thing it judged.
       clearRevoked(leaving.libraryId)
@@ -1684,6 +1704,11 @@ const methods = {
     // must stop offering its items.
     closeAllConns()
     if (mergedOn()) {
+      // At once from what the others last gave us, on the screen and on disk. The build
+      // behind it has to reach them all, and the app may be closed before it does.
+      const rest = [...lastCatalogs.values()]
+      adoptCatalogs(rest)
+      saveCatalogs(rest)
       buildSoon('removed')
     } else {
       lastCatalogs = new Map()

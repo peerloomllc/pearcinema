@@ -1538,3 +1538,107 @@ test('EVERY PLAYER CONTROL HAS A NAME, and the time bar can be moved without a f
   assert.match(shell, /onAccessibilityAction=/)
   assert.match(shell, /rolling && !reader\.current/, 'the controls do not hide while a screen reader is on')
 })
+
+/* ------------------------------------------------- libraries come and go -- */
+
+const LINK = 'pear://pearcinema/pair?v=1&rv=abc&host=k2&name=The%20Loft'
+
+// The sheet being asked about. What's new takes its turn as soon as nothing else is open.
+const asking = (h) => [...h.doc.querySelectorAll('.sheet')].find((s) => !s.classList.contains('notes')) || null
+
+async function openLibraries (t, answers = {}) {
+  const h = await open(answers)
+  t.after(() => h.dom.window.close())
+  h.click(h.button(/^Settings$/))
+  await h.settle()
+  if (!h.labelled('Add a library')) { h.click(h.button(/^\s*Library/)); await h.settle() }
+  return h
+}
+
+test('REMOVING A LIBRARY ASKS FIRST, and says what goes with it', async (t) => {
+  // One tap on the bin gave up a friend's library, and only a new code brings it back (CIN-11).
+  const h = await openLibraries(t, { 'app.state': { ...defaultAnswers()['app.state'], downloads: true }, 'hosts.remove': { ok: true } })
+  h.click(h.labelled('Remove The Cinema'))
+  await h.settle()
+  assert.equal(h.called('hosts.remove').length, 0, 'nothing is gone yet')
+  const sheet = asking(h)
+  assert.match(sheet.textContent, /Remove The Cinema\?/)
+  assert.match(sheet.textContent, /the ones you downloaded from it are deleted/)
+  assert.match(sheet.textContent, /new pairing code/)
+
+  h.click(h.button(/^Cancel$/))
+  await h.settle()
+  assert.equal(asking(h), null)
+  assert.equal(h.called('hosts.remove').length, 0)
+
+  h.click(h.labelled('Remove The Cinema'))
+  await h.settle()
+  h.click(h.button(/^\s*Remove$/))
+  await h.settle(120)
+  assert.equal(h.called('hosts.remove').length, 1)
+  assert.match(h.text(), /The Cinema is removed/)
+
+  // An iPhone keeps no downloads, so it is not told about any.
+  const ios = await openLibraries(t, { 'app.state': { ...defaultAnswers()['app.state'], downloads: false } })
+  ios.click(ios.labelled('Remove The Cinema'))
+  await ios.settle()
+  assert.doesNotMatch(asking(ios).textContent, /downloaded/)
+})
+
+test('A TAPPED PAIRING LINK IS READY TO USE, with nothing to scan or paste', async (t) => {
+  // It used to open the scanner with the link folded away under "Paste a link instead" (CIN-12).
+  const h = await open({ pair: { libraryId: 'l2', libraryName: 'The Loft' } })
+  t.after(() => h.dom.window.close())
+  h.push('pair-link', LINK)
+  await h.settle()
+  const sheet = asking(h)
+  assert.match(sheet.textContent, /Add this library\?/)
+  assert.match(sheet.textContent, /The Loft will be added to this phone/)
+  assert.equal(h.button(/Scan QR/), undefined)
+  assert.equal(h.called('pair').length, 0, 'opening a link pairs nothing by itself')
+
+  h.click(h.button(/^Pair$/))
+  await h.settle(120)
+  assert.equal(h.called('pair')[0].args.link, LINK)
+  assert.equal(asking(h), null)
+  assert.match(h.text(), /The Loft is added/)
+})
+
+test('A LINK THAT RAN OUT SAYS SO ON ITS OWN SHEET, and Cancel lets go of it', async (t) => {
+  const h = await open({ 'shell.pendingLink': LINK, pair: failing('no answer from the host') })
+  t.after(() => h.dom.window.close())
+  h.click(h.button(/^Pair$/))
+  await h.settle(120)
+  assert.match(asking(h).querySelector('[role="alert"]').textContent, /pairing code may have run out/)
+  h.click(h.button(/^Cancel$/))
+  await h.settle()
+  assert.equal(asking(h), null)
+})
+
+test('A LINK FOR A LIBRARY THIS PHONE HAS says that, and works', async (t) => {
+  // An owner code for your own library is one of these.
+  const h = await open({ 'shell.pendingLink': LINK.replace('host=k2', 'host=' + defaultAnswers()['app.state'].hosts[0].hostKey).replace('The%20Loft', 'The%20Cinema') })
+  t.after(() => h.dom.window.close())
+  assert.match(asking(h).textContent, /Pair with The Cinema again\?/)
+})
+
+test('A NEW PHONE STILL GIVES A NAME FIRST when it was opened by a link', async (t) => {
+  const h = await open({ 'app.state': { hosts: [], active: null, live: [], relay: { libs: [] }, merged: { on: false } }, 'shell.pendingLink': LINK })
+  t.after(() => h.dom.window.close())
+  assert.equal(asking(h), null)
+  h.click(h.button(/Get started/))
+  await h.settle()
+  assert.match(h.text(), /You opened a pairing link/)
+})
+
+test('ONE BUTTON ADDS A LIBRARY, and a line says how to manage one', async (t) => {
+  const h = await openLibraries(t)
+  assert.equal(h.doc.querySelectorAll('.libact').length, 1)
+  assert.match(h.text(), /To manage a library, show an Owner code on its dashboard\./)
+  assert.doesNotMatch(h.text(), /Pair as owner/)
+})
+
+test('THE SETUP BUTTON OPENS THE PEARCINEMA PAGE, not the company one', () => {
+  assert.ok(PAGE.includes('("https://peerloomllc.com/pearcinema")'))
+  assert.equal(PAGE.includes('("https://peerloomllc.com/")'), false)
+})

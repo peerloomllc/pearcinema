@@ -10,7 +10,7 @@
 // positions MILLISECONDS, the suite convention.
 
 import { Fragment } from 'preact'
-import { useState, useEffect, useRef, useCallback } from 'preact/hooks'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks'
 import jsQR from 'jsqr'
 import {
   FilmStrip, Heart, BookmarkSimple, Gear, Info, X, Play, ArrowsClockwise,
@@ -557,6 +557,71 @@ function Grid ({ items, artBase, savedSet, onOpen, onLong, onSave, cols = 2, onA
   )
 }
 
+// Removing a library ends this phone's access at the other end too, so it asks. The sheet
+// stays up while it works: telling a library that is switched off takes a few seconds.
+function RemoveLibrarySheet ({ library, canDownload, onClose, onRemoved, onFailed }) {
+  const [busy, setBusy] = useState(false)
+  const close = busy ? undefined : onClose
+  return (
+    <div className='sheetwrap' onClick={close}>
+      <div className='sheet' onClick={(e) => e.stopPropagation()}>
+        <h3>Remove {library.libraryName || 'this library'}?</h3>
+        <p className='muted sm'>
+          Its films disappear from this phone
+          {canDownload ? ', and the ones you downloaded from it are deleted' : ''}. To get it
+          back you will need a new pairing code.
+        </p>
+        <div className='acts'>
+          <button
+            className='danger' disabled={busy}
+            onClick={() => {
+              setBusy(true)
+              call('hosts.remove', { hostKey: library.hostKey }).then(onRemoved).catch(onFailed)
+            }}
+          ><Trash size={18} /> {busy ? 'Removing…' : 'Remove'}</button>
+          <button className='ghost' disabled={busy} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// A PAIRING LINK WAS TAPPED on a phone that already has a library. The link is all it
+// needs, so there is nothing to scan and nothing to paste.
+function PairLinkSheet ({ link, hosts, demo, onClose, onPaired }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const { name, hostKey } = useMemo(() => {
+    const q = new URLSearchParams(String(link).split('?')[1] || '')
+    return { name: q.get('name') || '', hostKey: q.get('host') || '' }
+  }, [link])
+  const known = (hosts || []).find((h) => h.hostKey === hostKey)
+  const pair = async () => {
+    setBusy(true); setError('')
+    try {
+      const out = await call('pair', { link, label: '' })
+      onPaired(out?.libraryName || name)
+    } catch (e) { setError(pairingProblem(e.message)); setBusy(false) }
+  }
+  return (
+    <div className='sheetwrap' onClick={busy ? undefined : onClose}>
+      <div className='sheet' onClick={(e) => e.stopPropagation()}>
+        <h3>{known ? `Pair with ${name || known.libraryName || 'this library'} again?` : 'Add this library?'}</h3>
+        <p className='muted sm'>
+          {known
+            ? 'This phone already has this library. Pairing again gives it what the new code allows.'
+            : <>{name ? <b>{name}</b> : 'This library'} will be added to this phone.{demo ? ' Its films replace the demo films.' : ''}</>}
+        </p>
+        {error && <div className='error' role='alert'>{error}</div>}
+        <div className='acts'>
+          <button className='primary' disabled={busy} onClick={pair}>{busy ? 'Pairing…' : 'Pair'}</button>
+          <button className='ghost' disabled={busy} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // THE ONE PLACE A FAILURE IS SHOWN, over whatever is on screen. It stays until it is
 // closed: this used to be a line on two of the pages, cleared by the next list to load.
 function ProblemCard ({ text, onClose }) {
@@ -934,7 +999,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
                     </p>}
               </div>
               {owner === 'mine' &&
-                <button onClick={() => openUrl('https://peerloomllc.com/')}>How to set up a server ↗</button>}
+                <button onClick={() => openUrl('https://peerloomllc.com/pearcinema')}>How to set up a server ↗</button>}
               <button className='primary' onClick={() => setPhase('pair')}>Continue</button>
               <button onClick={() => setOwner(null)}>Back</button>
             </>
@@ -1096,6 +1161,8 @@ export default function App () {
   // bottomsheet idiom, not in a button that changes its words - a WebView's
   // confirm() is still at the shell's mercy, so the sheet is ours.
   const [revoking, setRevoking] = useState(null)
+  // The library the person is being asked about before it is removed.
+  const [removing, setRemoving] = useState(null)
   // The Continue list keeps every place there is, so a year of half-started
   // films buried the one thing actually being watched (Tim, 2026-08-19). The
   // cap is on what is SHOWN; the rest is one press away rather than gone.
@@ -1152,6 +1219,9 @@ export default function App () {
   const castingRef = useRef(null)
   castingRef.current = casting
   const [pairLink, setPairLink] = useState('')
+  // With a library already here the link gets a sheet of its own. Without one it goes
+  // through the welcome screens, which ask for a name first.
+  const linkAsk = !!pairLink && !!state?.active
   // What the pop-up says, already in plain words. While a film is open the page is
   // covered, so the shell is offered the message first and draws it over the player.
   const [err, setErrText] = useState('')
@@ -1297,7 +1367,7 @@ export default function App () {
     // while the app is running.
     call('shell.demoAvailable').then((r) => setDemoAvailable(!!r?.available)).catch(() => {})
     const offs = [
-      on('pair-link', (url) => { setPairLink(url); setAddingLibrary(true) }),
+      on('pair-link', (url) => { setAddingLibrary(false); setPairLink(url) }),
       on('hosts:changed', () => reload().catch(() => {})),
       on('merged:changed', () => setMergedTick((t) => t + 1)),
       // THE FILM STOPS WHEN THE LIBRARY SAYS NO, which hanging up cannot do on its own:
@@ -1519,7 +1589,7 @@ export default function App () {
         } catch (e) { setErr(e.message) }
       })
     ]
-    call('shell.pendingLink').then((url) => { if (url) { setPairLink(url); setAddingLibrary(true) } }).catch(() => {})
+    call('shell.pendingLink').then((url) => { if (url) setPairLink(url) }).catch(() => {})
     // THE GENERAL RULE (Tim, 2026-08-15): almost everything tappable answers
     // the finger. One capture-phase listener covers every <button> in the app -
     // capture, so a handler's own stopPropagation cannot silence it - and
@@ -1534,6 +1604,8 @@ export default function App () {
       if (u.sheet) return setSheet(null)
       if (u.castSheet) return setCastSheet(null)
       if (u.revoking) return setRevoking(null)
+      if (u.removing) return setRemoving(null)
+      if (u.linkAsk) return setPairLink('')
       if (u.clearAsk) return setClearAsk(false)
       if (u.relayAsk) return setRelayAsk(null)
       if (u.askTitle) return setAskTitle(false)
@@ -1558,7 +1630,7 @@ export default function App () {
   }, [])
 
   // The notes wait for anything else that is open.
-  const showNotes = !!(notes && state?.hosts?.length && !(err || sheet || castSheet || revoking || clearAsk || relayAsk || askTitle || libMenuOpen || donate || showDisplay || resumeOffer || addingLibrary || title))
+  const showNotes = !!(notes && state?.hosts?.length && !(err || sheet || castSheet || revoking || removing || linkAsk || clearAsk || relayAsk || askTitle || libMenuOpen || donate || showDisplay || resumeOffer || addingLibrary || title))
   uiRef.current = {
     err: !!err,
     youView,
@@ -1566,6 +1638,8 @@ export default function App () {
     sheet: !!sheet,
     castSheet: !!castSheet,
     revoking: !!revoking,
+    removing: !!removing,
+    linkAsk: !!linkAsk,
     clearAsk: !!clearAsk,
     relayAsk: !!relayAsk,
     askTitle: !!askTitle,
@@ -2269,9 +2343,9 @@ export default function App () {
     return (
       <>
         <Onboarding
-          initialLink={pairLink} addHost
-          onPaired={() => { setAddingLibrary(false); setPairLink(''); setSeries(null); setSeason(null); reload() }}
-          onCancel={() => { setAddingLibrary(false); setPairLink('') }}
+          addHost
+          onPaired={() => { setAddingLibrary(false); setSeries(null); setSeason(null); reload() }}
+          onCancel={() => setAddingLibrary(false)}
         />
         {popup}
       </>
@@ -3028,11 +3102,8 @@ export default function App () {
               <Plus size={22} weight='bold' />
               <span>Add server</span>
             </button>
-            <button className='libact' aria-label='Pair as owner' title='Pair as owner. Manage a server you run' onClick={() => setAddingLibrary(true)}>
-              <UsersThree size={22} weight='bold' />
-              <span>Pair as owner</span>
-            </button>
           </div>
+          <p className='desc libhint'>To manage a library, show an Owner code on its dashboard.</p>
           {hosts.map((h) => {
             const online = h.active && linkUp
             // THE HOST SAID SO ITSELF, so the row can say it plainly rather than leaving
@@ -3060,7 +3131,7 @@ export default function App () {
                   <div className='desc'>{desc}</div>
                 </div>
                 <div className='rowacts'>
-                  <button className='rowremove' aria-label={'Remove ' + (h.libraryName || 'library')} onClick={(e) => { e.stopPropagation(); call('hosts.remove', { hostKey: h.hostKey }).then(() => reload()).catch((e) => setErr(e.message)) }}>
+                  <button className='rowremove' aria-label={'Remove ' + (h.libraryName || 'library')} onClick={(e) => { e.stopPropagation(); setRemoving(h) }}>
                     <Trash size={19} weight='regular' />
                   </button>
                 </div>
@@ -3574,6 +3645,23 @@ export default function App () {
             </div>
           </div>
         </div>
+      )}
+
+      {removing && (
+        <RemoveLibrarySheet
+          library={removing} canDownload={canDownload}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => { setRemoving(null); say((removing.libraryName || 'The library') + ' is removed'); setSeries(null); setSeason(null); return reload() }}
+          onFailed={(e) => { setRemoving(null); setErr(e.message) }}
+        />
+      )}
+
+      {linkAsk && (
+        <PairLinkSheet
+          key={pairLink} link={pairLink} hosts={state.hosts} demo={!!state.demo}
+          onClose={() => setPairLink('')}
+          onPaired={(name) => { setPairLink(''); say((name || 'The library') + ' is added'); setSeries(null); setSeason(null); reload().catch((e) => setErr(e.message)) }}
+        />
       )}
 
       {/* Clearing FORGETS the places rather than hiding the list (Tim,

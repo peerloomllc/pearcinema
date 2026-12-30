@@ -177,3 +177,15 @@ test('A STOPPED FILM IS EXPLAINED BY THE CONNECTION IT CAME OVER', () => {
   // An iPhone gives no error code, so each way film data can fail to arrive is noted.
   assert.ok((src.match(/dataLostAt = Date\.now\(\)/g) || []).length >= 5)
 })
+
+test('A REMOVED LIBRARY IS GONE, from the shelf, the disk and the next start', () => {
+  const body = method('hosts.remove')
+  assert.match(body, /cache\.removeLibrary\(leaving\.libraryId\)/, 'its downloads')
+  assert.match(body, /delete dlMeta\[id\]/, 'and their titles')
+  assert.match(body, /emit\('download:removed'/, 'and the page hears it')
+  assert.match(body, /libraryFilter\(\) === leaving\.libraryId/, 'a shelf narrowed to it is widened')
+  assert.match(body, /setRelayConsent\(leaving\.libraryId, 'ask'\)/)
+  const kept = body.indexOf('saveCatalogs(rest)')
+  assert.ok(kept > 0 && kept < body.indexOf("buildSoon('removed')"), 'the kept list is written before the rebuild, which has to reach every other library')
+  assert.match(src, /JSON\.parse\(fs\.readFileSync\(CATALOGS_FILE, 'utf8'\)\)\.filter\(\(c\) => hostRow\(c\.libraryId\)\)/, 'and a start only reads libraries this phone has')
+})
