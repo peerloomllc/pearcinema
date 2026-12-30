@@ -2291,6 +2291,9 @@ export default function App () {
     setDemoStarting(true)
     try {
       await call('shell.demoStart')
+      // Kept on the phone, and the name a library paired later is told.
+      const userName = obNames.userName.trim(); const deviceName = obNames.deviceName.trim()
+      if (userName || deviceName) await call('identity.set', { userName: userName || undefined, deviceName: deviceName || undefined })
       await reload()
     } catch (e) { setErr(e.message) }
     setDemoStarting(false)

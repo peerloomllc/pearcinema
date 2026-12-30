@@ -1666,6 +1666,26 @@ test('A NEW PHONE STILL GIVES A NAME FIRST when it was opened by a link', async 
   assert.match(h.text(), /You opened a pairing link/)
 })
 
+test('THE NAME TYPED BEFORE THE DEMO IS KEPT for the library paired later', async (t) => {
+  const h = await open({
+    'app.state': { hosts: [], active: null, live: [], relay: { libs: [] }, merged: { on: false } },
+    'shell.demoAvailable': { available: true }
+  })
+  t.after(() => h.dom.window.close())
+  h.click(h.button(/Get started/))
+  await h.settle()
+  const name = h.doc.querySelector('input')
+  name.value = 'Tim'
+  name.dispatchEvent(new h.win.Event('input', { bubbles: true }))
+  await h.settle()
+  h.click(h.button(/^Continue$/))
+  await h.settle()
+  h.click(h.button(/have one yet/))
+  await h.settle(120)
+  assert.equal(h.called('shell.demoStart').length, 1)
+  assert.equal(h.called('identity.set')[0]?.args.userName, 'Tim')
+})
+
 test('ONE BUTTON ADDS A LIBRARY, and a line says how to manage one', async (t) => {
   const h = await openLibraries(t)
   assert.equal(h.doc.querySelectorAll('.libact').length, 1)
