@@ -28,6 +28,10 @@ same subtitles and language. Nothing about the phone's abilities is recorded. If
 answers and the film still stops three times within 15 seconds of one place, it is converted
 as before.
 
+An iPhone's player gives up on a stream after a few failed pieces without reporting an error
+and does not start again. So a film that has been waiting for 15 seconds is checked too. If
+the connection is fine it is left alone, because a conversion can take that long to start.
+
 A ping that gets no answer in 5 seconds closes the connection. A phone whose wifi went away
 keeps one that looks open, and every request would wait on it.
 
