@@ -2,6 +2,17 @@
 
 Append-only, newest on top. Per Constitution §4.
 
+## 2026-12-29 - Removing a library deletes its downloads
+Tier: T0. Approved by Tim on 2026-12-29.
+
+Removing a library on the phone deletes the films downloaded from it, as PearTune does with
+music. Nothing in the app could list or delete them afterwards. The question before it says
+so, and says that a new pairing code is needed to come back.
+
+The merged list is written without the library at once, from what the other libraries last
+gave, and a start only reads libraries the phone still has. The rebuild behind it has to
+reach every other library, and an app closed before that brought the removed films back.
+
 ## 2026-12-29 - A film that stops: the connection or the film, and where a failure is said
 Tier: T2. Approved by Tim on 2026-12-29.
 
