@@ -30,6 +30,7 @@ import b4a from 'b4a'
 import { probe as probeDecoders, audioSelection } from '../modules/decoder-probe'
 import * as CastRemote from '../modules/cast-remote'
 import * as SystemBars from '../modules/system-bars'
+import { excludeFromBackup } from '../modules/backup-exclusion'
 
 import { DEMO_MANIFEST, DEMO_FILES, DEMO_POSTERS, DEMO_SUBTITLES } from '../shell/demo-assets'
 
@@ -373,6 +374,10 @@ export default function App () {
       const docs = FileSystem.documentDirectory
       if (!docs) throw new Error('no documentDirectory - refusing to start the worklet on a relative data path')
       const dataDir = docs.replace('file://', '') + 'pearcinema'
+      // Keep the folder out of iCloud Backup (Android: plugins/with-android-backup-exclusion.js).
+      // Created here so the flag is set before anything is stored in it.
+      try { await FileSystem.makeDirectoryAsync(docs + 'pearcinema', { intermediates: true }) } catch {}
+      await excludeFromBackup(dataDir)
 
       const worklet = new Worklet()
       const asset = Asset.fromModule(bundle)

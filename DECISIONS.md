@@ -2,6 +2,31 @@
 
 Append-only, newest on top. Per Constitution §4.
 
+## 2026-12-29 - Backups, folder paths, the settings file, dashboard headers and the ffmpeg license
+Tier: T2. Approved by Tim on 2026-12-29. Same answers as PearTune's of the same day where
+both apps have the question.
+
+The phone's `pearcinema` folder (key, libraries, settings, kept films) is left out of iCloud
+Backup, Google backup and the direct move between Android phones. A library lets each phone
+in by its own key, so a new phone pairs as itself. Watch state is on the host and comes back
+with the pairing. Kept films are fetched again. A normal app update changes nothing.
+
+`library.stats` gives the Jellyfin address and the full error text, which names folders, to
+owners only. Everybody else reads "The owner's drive is not connected." or "The owner has to
+fix this on their computer." The host decides, so phones with an older app get it too.
+
+`library.json` is written with mode 0600 and corrected at every start. A file whose mode
+cannot be changed does not stop the host.
+
+Every dashboard answer carries a content security policy, X-Frame-Options and nosniff. The
+two pages' own scripts are allowed by hash, computed at start. Accepted cost: the dashboard
+can no longer be shown inside another page, Home Assistant for example.
+
+Each desktop package has `FFMPEG-LICENSE.txt` beside the ffmpeg it ships. The version and
+license are read out of that binary when the package is built, and a build under any other
+license than the LGPL stops the packaging. The server image takes ffmpeg from Debian, which
+brings its own license files.
+
 ## 2026-08-30 - NO PHOTOS, AND NO HOME MOVIES CATEGORY
 Tier: T1 (a scope boundary, not a change to anything shipped). Tim asked whether to add
 Home Movies and Photos the way Plex does, since Plex is branded as a media server and

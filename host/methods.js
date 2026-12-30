@@ -82,6 +82,16 @@ function createMethods ({ getAdapter, getLibraryName, grants = null, getSourceEr
     return !!(await a.get({ id: String(itemId) }))
   }
 
+  // What everybody but the owner reads when the library cannot reach its films.
+  const errorForGuests = async () => {
+    if (!getSourceError()) return null
+    const adapter = getAdapter()
+    const drive = typeof adapter.health === 'function' ? await adapter.health() : null
+    return drive && !drive.ok
+      ? 'The owner\'s drive is not connected.'
+      : 'The owner has to fix this on their computer.'
+  }
+
   // EVERY PUSH SAYS HOW MANY IT ACTUALLY REACHED, because a host that told nobody
   // looks exactly like a host that told everybody.
   //
@@ -104,13 +114,15 @@ function createMethods ({ getAdapter, getLibraryName, grants = null, getSourceEr
     // --- the library ------------------------------------------------------
 
     'library.stats': async (ctx) => {
-      const stats = await adapterFor(ctx).stats()
+      // The Jellyfin address and the folder paths in the error are for the owner only.
+      const { root, ...stats } = await adapterFor(ctx).stats()
       return {
         ...stats,
+        ...(ctx.isOwner && root ? { root } : {}),
         // A film library's two roots, named plainly, so a client does not have to
         // infer "is this a films library or a shows library" - it is usually both.
         source: adapterFor(ctx).kind,
-        sourceError: getSourceError()
+        sourceError: ctx.isOwner ? getSourceError() : await errorForGuests()
       }
     },
 

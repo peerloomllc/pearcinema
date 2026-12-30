@@ -1516,6 +1516,18 @@ function HostPanel ({ state, reload }) {
           </span>
         </div>
 
+        {state.ffmpegLicense && (
+          <div class='setrow'>
+            <span class='rowmain'>
+              <span class='rowname'>FFmpeg</span>
+              <span class='rowsub'>The free software that reads and converts your films.</span>
+            </span>
+            <span class='rowctl'>
+              <button class='ghost' onClick={() => window.open('/ffmpeg-license', '_blank', 'noopener')}>License and source</button>
+            </span>
+          </div>
+        )}
+
       </div>
     </>
   )

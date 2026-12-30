@@ -120,6 +120,28 @@ test('A NARROWED PERSON SEES A SMALLER LIBRARY, and it is the same answer everyw
   assert.ok((await m['subtitle.list'](ctxFor(KIDS, { itemId: 'frozen' }))).items.length)
 })
 
+test('only the owner is told where the films are', async () => {
+  const guest = { scope: 'full', paths: null, expiresAt: Date.now() + 3600e3 }
+  const stats = (drive, error, grant) => {
+    const a = { ...adapter(), stats: async () => ({ movies: 1, root: 'http://10.0.0.5:8096' }), ...(drive ? { health: async () => drive } : {}) }
+    return methodsWith({ getAdapter: () => a, getSourceError: () => error })['library.stats'](ctxFor(grant))
+  }
+  const gone = "None of this library's files are in /external/Private. Is the drive still mounted?"
+
+  const owner = await stats({ ok: false }, gone, OWNER)
+  assert.equal(owner.root, 'http://10.0.0.5:8096')
+  assert.equal(owner.sourceError, gone)
+
+  for (const grant of [EVERYTHING, KIDS, guest]) {
+    const s = await stats({ ok: false }, gone, grant)
+    assert.equal(s.root, undefined)
+    assert.equal(s.sourceError, "The owner's drive is not connected.")
+    assert.equal(s.movies, 1, 'the rest is still there')
+    assert.equal((await stats(null, 'jellyfin: wrong username or password', grant)).sourceError, 'The owner has to fix this on their computer.', 'no drive to blame')
+    assert.equal((await stats({ ok: true }, null, grant)).sourceError, null, 'and nothing wrong is nothing said')
+  }
+})
+
 test('a guest pass can watch a film but not fetch it converted for keeps', async () => {
   const guest = { scope: 'full', paths: null, expiresAt: Date.now() + 3600e3 }
   const m = methodsWith()

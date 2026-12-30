@@ -3087,8 +3087,8 @@ export default function App () {
           </div>
           {!useRelay && (
             <p className='desc' style={{ marginTop: '.6rem' }}>
-              With this off, nothing ever leaves your own network. On a connection that cannot reach your
-              library directly, that means it will not open at all.
+              With this off, films only ever travel directly between this phone and your library. On a
+              connection that cannot reach your library directly, that means it will not open at all.
             </p>
           )}
           <div className='label' style={{ marginTop: '.9rem' }}>Your own relay</div>

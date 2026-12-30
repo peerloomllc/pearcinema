@@ -16,10 +16,12 @@
 //    which package.json maps into resources/ffmpeg/ via extraResources. The
 //    staging dir always exists so electron-builder never errors on a missing
 //    `from` - empty just means the build ships without bundled ffmpeg and the
-//    host falls back to the system PATH (host/ffmpeg-bin.js, rung 3).
+//    host falls back to the system PATH (host/ffmpeg-bin.js, rung 3). Each one
+//    gets its license and source link beside it (scripts/ffmpeg-license.js).
 
 const fs = require('fs')
 const path = require('path')
+const { writeLicense } = require('./ffmpeg-license')
 
 const repoRoot = path.resolve(__dirname, '..', '..')
 const desktopDir = path.join(__dirname, '..')
@@ -136,6 +138,7 @@ function stageFfmpeg () {
     fs.mkdirSync(to, { recursive: true })
     if (fs.existsSync(from)) {
       copyDir(from, to, { skipDirs: new Set(), skipNames: new Set() })
+      writeLicense(to, plat)
       staged.push(plat)
     }
   }

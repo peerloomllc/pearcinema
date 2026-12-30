@@ -31,6 +31,7 @@
 // self-contained HTML file, which this reads once at startup.
 
 const http = require('http')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { Readable } = require('stream')
@@ -43,6 +44,7 @@ const {
 
 const { browse } = require('../browse')
 const { detectSources } = require('../detect')
+const ffmpegBin = require('../ffmpeg-bin')
 const items = require('../items')
 const remux = require('../remux')
 
@@ -396,6 +398,35 @@ async function startDashboard ({
     )
   }
 
+  // Sent with every answer. No other site may show this page in a frame, and it loads
+  // nothing but its own parts. Both pages carry their script inline, so it is allowed by
+  // its hash. Styles stay 'unsafe-inline': the pages use style tags and attributes.
+  const scriptHashes = [PAGE, LOGIN_PAGE].flatMap(page =>
+    [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m =>
+      `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`))
+  const PAGE_HEADERS = {
+    'content-security-policy': [
+      "default-src 'none'",
+      `script-src ${scriptHashes.join(' ')}`,
+      "style-src 'unsafe-inline'",
+      "img-src 'self' data:",
+      "media-src 'self'",
+      "connect-src 'self'",
+      "form-action 'self'",
+      "base-uri 'none'",
+      "frame-ancestors 'none'"
+    ].join('; '),
+    'x-frame-options': 'DENY',
+    'x-content-type-options': 'nosniff'
+  }
+
+  // Shipped beside the ffmpeg in the desktop app (desktop/scripts/ffmpeg-license.js). A
+  // host that uses the system's own ffmpeg has none.
+  let ffmpegLicense = null
+  try {
+    ffmpegLicense = fs.readFileSync(path.join(path.dirname(ffmpegBin.ffmpeg()), 'FFMPEG-LICENSE.txt'))
+  } catch {}
+
   let pwSource = passwordSource
 
   // THE CODE FOR THE WINDOW THAT IS CURRENTLY OPEN, so a page loaded after it was
@@ -490,6 +521,7 @@ async function startDashboard ({
   }
 
   const server = http.createServer(async (req, res) => {
+    for (const [name, value] of Object.entries(PAGE_HEADERS)) res.setHeader(name, value)
     const url = new URL(req.url, 'http://localhost')
 
     try {
@@ -513,6 +545,11 @@ async function startDashboard ({
         const body = Buffer.from(html)
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': body.length })
         return req.method === 'HEAD' ? res.end() : res.end(body)
+      }
+
+      if (req.method === 'GET' && url.pathname === '/ffmpeg-license' && ffmpegLicense) {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': ffmpegLicense.length })
+        return res.end(ffmpegLicense)
       }
 
       // --- the live channel ---------------------------------------------------
@@ -623,6 +660,7 @@ async function startDashboard ({
           // refusal on a host that can convert is a film that plays.
           transcode: host.transcode || { available: false, reason: 'not supported by this host' },
           transcodeCap: host.transcodeCap(),
+          ffmpegLicense: !!ffmpegLicense,
           rescanIntervalMin: host.getRescanIntervalMin(),
           // Enough about the artwork feature for the LIBRARY to act on: whether the
           // tiles should wear a fix control, and the live progress of a pass. Rides
