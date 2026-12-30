@@ -12,7 +12,7 @@
 const path = require('path')
 const fs = require('fs')
 
-const { createProtocol, LibraryHost, ownerOf } = require('@peerloom/host')
+const { createProtocol, LibraryHost, ownerOf, tighten } = require('@peerloom/host')
 
 const { buildAdapter } = require('./adapters')
 const { createMethods, MUTATING } = require('./methods')
@@ -89,6 +89,10 @@ class PearCinemaHost {
   constructor ({ dataDir, libraryName = 'My Library', dht = null, bootstrap = null, dhtPort = null, log = () => {} } = {}) {
     this.dataDir = path.resolve(dataDir)
     this.log = log
+
+    // The settings file is private to this account, also one an earlier version wrote.
+    // Where the mode cannot be changed, the host starts anyway.
+    tighten(this._settingsFile())
 
     // A persisted operator rename wins over the env/CLI default, so a name set in
     // the dashboard survives a restart even though the env var is still set.
@@ -580,7 +584,7 @@ class PearCinemaHost {
   _writeSettings (patch) {
     const next = { ...this._readSettings(), ...patch }
     fs.mkdirSync(this.dataDir, { recursive: true })
-    fs.writeFileSync(this._settingsFile(), JSON.stringify(next, null, 2))
+    fs.writeFileSync(this._settingsFile(), JSON.stringify(next, null, 2), { mode: 0o600 })
     return next
   }
 
