@@ -1604,6 +1604,11 @@ label.flabel { display: block; margin-top: .6rem; }
 
 .resumeover { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); z-index: 60 }
 .resumeover .card { width: min(85vw, 340px); display: flex; flex-direction: column; gap: .9rem }
+/* The pop-up for anything that failed: above every sheet, because one may be open under it. */
+.resumeover.problem { z-index: 70 }
+.problem .card { text-align: center }
+.problem .card h3, .problem .card p { margin: 0 }
+.problem .card p { line-height: 1.5 }
 
 .about .wordmark { font-size: 1.7rem; font-weight: 750 }
 .about .wordmark span { color: var(--color-primary) }

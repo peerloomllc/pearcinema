@@ -24,6 +24,7 @@ import { call, on, haptic } from './bridge'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
 import { whatsNew, boldParts } from './whatsNew'
+import { plainProblem, isNotAnswering } from './problems'
 import RELEASE_NOTES from '../../whats-new.json'
 
 // Injected by scripts/build-ui.mjs from app.json's version, which is the file a release
@@ -42,6 +43,8 @@ const CONTACT_URL = `mailto:${CONTACT_EMAIL}?subject=%5BPearCinema%5D%20Feedback
 
 const openUrl = (url) => { call('shell.openUrl', { url }).catch(() => {}) }
 const copyText = (text) => call('shell.clipboard', { text }).catch(() => {})
+// How long a film waits for its library to come back before it says so.
+const RECONNECT_FOR_MS = 120000
 const SHARE_TEXT = 'PearCinema. Your films and TV, from your own machine or a friend\'s, playable anywhere. No port forwarding, no VPN, no account.\n\nhttps://peerloomllc.com/'
 
 // What's new (../proposals/2026-12-22-whats-new.md in the suite folder): the
@@ -116,13 +119,16 @@ const fmtClock = (ms) => {
 // Tap vs hold, the donor's shape: a hold opens the action sheet, a tap opens
 // the thing.
 // A BUTTON INSIDE A PRESSABLE ROW IS NOT PART OF THE ROW, and this is the one place
-// that can promise it. A row is driven by pointerdown and pointerup; a button inside it
-// stops the CLICK, which happens afterwards - so pressing the delete on a download
-// opened the film AND removed it on the way out (Tim, 2026-08-19). The Unmark button on
-// the Watched list had the same fault, quietly.
+// that can promise it. Pressing the delete on a download once opened the film AND removed
+// it on the way out (Tim, 2026-08-19). The Unmark button on the Watched list had the same
+// fault, quietly.
 //
 // Checked on the event's own target rather than by adding a second listener that stops
 // propagation: one rule, in one place, that a new row-button cannot forget to apply.
+//
+// THE TAP IS THE CLICK, and only the hold is timed from the pointer. TalkBack and
+// VoiceOver open things by sending a click with no finger behind it, so a row that
+// waited for pointerup could not be opened by either.
 const insideControl = (e) => !!e.target?.closest?.('button, a, input, select, label')
 
 function usePress (onPress, onLongPress) {
@@ -137,17 +143,23 @@ function usePress (onPress, onLongPress) {
     clearTimeout(timer.current)
     if (onLongPress) timer.current = setTimeout(() => { fired.current = true; haptic('medium'); onLongPress() }, 450)
   }
-  const stop = (go, e) => {
-    // A press that STARTED on a control is not this row's press, however it ends.
-    if (skip.current || (e && insideControl(e))) { clearTimeout(timer.current); return }
-    clearTimeout(timer.current)
-    if (go && !fired.current) { haptic('light'); onPress?.() }
+  const stop = () => clearTimeout(timer.current)
+  const tap = (e) => {
+    stop()
+    // A press that STARTED on a control is not this row's press, however it ends, and
+    // the click at the end of a hold has already been answered. Both are about the press
+    // that just happened, so neither may outlive it.
+    const ours = !skip.current && !insideControl(e) && !fired.current
+    skip.current = false
+    fired.current = false
+    if (ours) { haptic('light'); onPress?.() }
   }
   return {
     onPointerDown: start,
-    onPointerUp: (e) => stop(true, e),
-    onPointerLeave: (e) => stop(false, e),
-    onPointerCancel: (e) => stop(false, e),
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    onClick: tap,
     onContextMenu: (e) => e.preventDefault()
   }
 }
@@ -447,7 +459,7 @@ function Cover ({ src, title, onArt = null }) {
   useEffect(() => { if (onArt && !src) onArt() }, [src])
   return (
     <div className='cover ph'>
-      <span className='blank'>{(title || '?').slice(0, 2)}</span>
+      <span className='blank' aria-hidden='true'>{(title || '?').slice(0, 2)}</span>
       {src && (
         <img
           ref={img}
@@ -475,7 +487,9 @@ function Tile ({ item, artBase, saved, onOpen, onLong, onSave, list = false, onA
     return (
       <div className={cls} {...press}>
         <Cover src={item.artId && artBase ? `${artBase}${encodeURIComponent(item.artId)}?s=120` : null} title={item.title} onArt={onArt} />
-        <div className='meta'>
+        {/* The words are the button and not the row, because the row holds the bookmark
+            and a button inside a button disappears for a screen reader. */}
+        <div className='meta' role='button'>
           <div className='t'>{item.title}</div>
           <div className='sub'>{[item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
         </div>
@@ -502,7 +516,7 @@ function Tile ({ item, artBase, saved, onOpen, onLong, onSave, list = false, onA
           <BookmarkSimple size={16} weight={saved ? 'fill' : 'bold'} />
         </button>
       )}
-      <div {...press}>
+      <div role='button' {...press}>
         <Cover src={item.artId && artBase ? `${artBase}${encodeURIComponent(item.artId)}?s=350` : null} title={item.title} onArt={onArt} />
         <div className='t'>{item.title}</div>
         <div className='sub'>{[item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
@@ -543,6 +557,22 @@ function Grid ({ items, artBase, savedSet, onOpen, onLong, onSave, cols = 2, onA
   )
 }
 
+// THE ONE PLACE A FAILURE IS SHOWN, over whatever is on screen. It stays until it is
+// closed: this used to be a line on two of the pages, cleared by the next list to load.
+function ProblemCard ({ text, onClose }) {
+  const ok = useRef(null)
+  useEffect(() => { ok.current?.focus() }, [text])
+  return (
+    <div className='resumeover problem' onClick={onClose}>
+      <div className='card' role='alertdialog' aria-modal='true' aria-labelledby='problem-title' aria-describedby='problem-text' onClick={(e) => e.stopPropagation()}>
+        <h3 id='problem-title'>That did not work</h3>
+        <p id='problem-text'>{text}</p>
+        <button ref={ok} className='primary' onClick={onClose}>OK</button>
+      </div>
+    </div>
+  )
+}
+
 // The donor's connecting screen, replacing the skeleton placeholders (Tim,
 // 2026-08-15): while the library is loading or the P2P link is still waking,
 // one spinning circle and a plain word - the way PearTune does it - instead
@@ -560,7 +590,7 @@ function ItemRow ({ item, sub, onOpen, onLong, right = null }) {
   const press = usePress(() => onOpen(item), onLong ? () => onLong(item) : null)
   return (
     <li className='track' {...press}>
-      <div className='meta'>
+      <div className='meta' role='button'>
         <div className='t'>{item.title}</div>
         {sub && <div className='sub muted sm'>{sub}</div>}
       </div>
@@ -1122,11 +1152,23 @@ export default function App () {
   const castingRef = useRef(null)
   castingRef.current = casting
   const [pairLink, setPairLink] = useState('')
-  const [err, setErr] = useState('')
+  // What the pop-up says, already in plain words. While a film is open the page is
+  // covered, so the shell is offered the message first and draws it over the player.
+  const [err, setErrText] = useState('')
+  const setErr = useCallback((message) => {
+    if (!message) return setErrText('')
+    const text = plainProblem(message)
+    console.warn('[ui] problem', message)
+    call('shell.problem', { text }).then((r) => { if (!r?.shown) setErrText(text) }).catch(() => setErrText(text))
+  }, [])
   const [toast, setToast] = useState('')
   const [linkUp, setLinkUp] = useState(false)
 
   const retried = useRef(new Set())
+  // The reconnect under way, or null (closing the film or starting another drops it), and
+  // where the film last stopped, to notice one that never gets any further.
+  const reconnecting = useRef(null)
+  const dropped = useRef({ itemId: null, at: 0, times: 0 })
   // Its own set: a film may need the sound corrected and, later, the picture.
   const silenced = useRef(new Set())
   // What sits on either side of the playing episode, kept here because the
@@ -1149,6 +1191,77 @@ export default function App () {
     setToast(msg)
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => setToast(''), 2600)
+  }
+
+  // A FILM THAT CANNOT GO ON, said over the player with Try again and Close film. Only if
+  // the player has gone in the meantime does it become the page's own pop-up.
+  const filmProblem = (d, message) => {
+    const text = plainProblem(message)
+    console.warn('[ui] film stopped', d.itemId, message)
+    call('shell.problem', { itemId: d.itemId, text, film: true }).catch(() => {})
+  }
+
+  // Subtitles pressed into the picture are part of the stream, so a stream asked for
+  // again has to ask for them again.
+  const burnOf = (d) => (d?.burnSubtitleId ? { burnSubtitleId: d.burnSubtitleId } : {})
+
+  // Why the film stopped, and what to do about it.
+  const stopped = async (d, stalled = false) => {
+    if (!d?.itemId) return
+    const why = await call('stream.check', { itemId: d.itemId, code: d.code ?? null }).catch(() => null)
+    if (why?.kind === 'link') {
+      const last = dropped.current
+      const stuck = last.itemId === d.itemId && Math.abs((d.positionMs || 0) - last.at) < 15000
+      dropped.current = { itemId: d.itemId, at: d.positionMs || 0, times: stuck ? last.times + 1 : 1 }
+      // A library that answers every time and still never gets the film past this
+      // point is not a bad connection, so after three goes it is asked to convert.
+      if (!why.up || dropped.current.times <= 3) return reconnect(d)
+    } else if (stalled) return
+    if (retried.current.has(d.itemId)) {
+      return filmProblem(d, 'This phone cannot play this film, not even after your library converted it.')
+    }
+    retried.current.add(d.itemId)
+    call('shell.wait', { itemId: d.itemId, text: 'This phone cannot play this film as it is. Your library is converting it…' }).catch(() => {})
+    try {
+      const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedVideo: true, ...burnOf(d) })
+      if (retry?.needsRelayConsent) return filmProblem(d, 'This film has to be converted first, and you have not allowed this library to use the relay yet. Close the film and press play again to choose.')
+      if (retry?.mode !== 'transcode') return filmProblem(d, 'This phone cannot play this film, and your library cannot convert it.')
+      await call('shell.play', { again: true, itemId: d.itemId, url: retry.url, title: d.title || '', startMs: d.positionMs || 0 })
+    } catch (e) { filmProblem(d, e.message) }
+  }
+
+  // THE CONNECTION DROPPED: get it back and go on at the same place. Nothing about the
+  // phone was learned here, so the library is asked exactly what it was asked before.
+  const reconnect = async (d) => {
+    const mine = reconnecting.current = {}
+    const still = () => mine === reconnecting.current
+    const giveUp = (message) => { reconnecting.current = null; filmProblem(d, message) }
+    call('shell.wait', { itemId: d.itemId, text: 'The connection dropped. Reconnecting…' }).catch(() => {})
+    const until = Date.now() + RECONNECT_FOR_MS
+    let last = 'could not reach the host'
+    while (still()) {
+      try {
+        // Lets go of a connection that looks open and carries nothing.
+        await call('stream.check', { itemId: d.itemId })
+        // Timed, because a request into a connection that dies right now never answers.
+        const s = await Promise.race([
+          call('stream.url', { itemId: d.itemId, ...burnOf(d) }),
+          new Promise((resolve, reject) => setTimeout(() => reject(new Error('host timed out')), 45000))
+        ])
+        if (!still()) return
+        if (s?.needsRelayConsent) return giveUp('The connection came back over a relay, and you have not allowed this library to use it yet. Close the film and press play again to choose.')
+        await call('shell.play', { again: true, itemId: d.itemId, url: s.url, title: d.title || '', startMs: d.positionMs || 0 })
+        if (still()) reconnecting.current = null
+        return
+      } catch (e) {
+        last = e.message
+        // Being cut off, or a relay the person refused, is an answer. Waiting changes nothing.
+        if (!isNotAnswering(last)) break
+      }
+      if (Date.now() > until) break
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
+    if (still()) giveUp(last)
   }
 
   // Which libraries are reaching us through a relay right now, and what each was told
@@ -1230,7 +1343,6 @@ export default function App () {
       // Let back in. The shelves are empty from the revoke and nothing else asks again -
       // the active library never changed - so this is what refills them.
       on('access:restored', () => {
-        setErr('')
         setMergedTick((t) => t + 1)
         reload().catch(() => {})
       }),
@@ -1316,7 +1428,7 @@ export default function App () {
       on('player:cast', async (d) => {
         if (!d?.itemId) return
         const item = await call('library.get', { id: d.itemId }).catch(() => null)
-        if (!item) return setErr('That film could not be found to send to a TV')
+        if (!item) return setErr('That film could not be found to send to a TV.')
         castRef.current?.(item, { atMs: Number(d.positionMs) || 0 })
       }),
       on('player:tick', (d) => {
@@ -1331,6 +1443,7 @@ export default function App () {
         call('setSettings', { autoplayNext: on }).catch(() => {})
       }),
       on('player:closed', async (d) => {
+        reconnecting.current = null
         if (d?.itemId && d.positionMs > 0) await call('resume.set', { itemId: d.itemId, positionMs: d.positionMs }).catch(() => {})
         // Refetch the shelf people are LOOKING at. Nulling alone left You >
         // Continue on its skeleton forever when the player was opened from it,
@@ -1343,6 +1456,7 @@ export default function App () {
         if (!nav || nav.itemId !== d?.itemId) return
         const target = d.direction === 'prev' ? nav.prev : nav.next
         if (!target) return
+        reconnecting.current = null
         // The episode being left keeps its place, same contract as closing.
         if (d.positionMs > 0) call('resume.set', { itemId: d.itemId, positionMs: d.positionMs }).catch(() => {})
         try {
@@ -1354,7 +1468,7 @@ export default function App () {
           // episode simply does not roll. In practice the first film in this library
           // already answered it - this is the case where the link dropped to a relay
           // mid-session, and the honest move is to stop rather than to ask invisibly.
-          if (next?.needsRelayConsent) return setErr('The next one needs your say-so first. Close the player and press play on it.')
+          if (next?.needsRelayConsent) return setErr('The next one needs your permission first. Close the player and press play on it.')
           const url = next.url
           // No resume OFFER here: the native player covers the screen, so a
           // sheet under it would be an invisible question. A part-watched
@@ -1372,9 +1486,10 @@ export default function App () {
             itemId: d.itemId,
             ...(d.subtitleId ? { burnSubtitleId: d.subtitleId } : {})
           })
-          if (burnt?.needsRelayConsent) return setErr('Subtitles need a fresh stream, and this library has not been cleared for the relay yet.')
+          if (burnt?.needsRelayConsent) return setErr('These subtitles have to be put into the picture first, and you have not allowed this library to use the relay yet.')
           const url = burnt.url
           await call('shell.play', {
+            again: true,
             itemId: d.itemId,
             url,
             title: d.title || '',
@@ -1383,20 +1498,17 @@ export default function App () {
           })
         } catch (e) { setErr(e.message) }
       }),
-      on('player:error', async (d) => {
+      // THE FILM STOPPED, and the first question is why. A lost connection and a film this
+      // phone cannot decode arrive as the same event; the worklet knows which it was.
+      // `stalled` is the shell saying the film has been waiting a while without an error.
+      // That is the connection or nothing: a film still being converted is only slow.
+      on('player:stalled', (d) => { if (!reconnecting.current) stopped(d, true) }),
+      on('player:error', (d) => stopped(d)),
+      // "Try again" on the message over a film that stopped.
+      on('player:retry', (d) => {
         if (!d?.itemId) return
-        if (retried.current.has(d.itemId)) {
-          setErr('This one failed to play on this device, even with the host helping.')
-          return
-        }
-        retried.current.add(d.itemId)
-        try {
-          const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedVideo: true })
-          const { url, mode } = retry
-          if (retry?.needsRelayConsent) setErr('This one needs converting, and this library has not been cleared for the relay yet.')
-          else if (mode === 'transcode') await call('shell.play', { itemId: d.itemId, url, title: d.title || '', startMs: d.positionMs || 0 })
-          else setErr('This one failed to play on this device, and the host cannot convert it.')
-        } catch (e) { setErr(e.message) }
+        dropped.current = { itemId: null, at: 0, times: 0 }
+        reconnect(d)
       }),
       // THE SAME NET FOR SOUND. The shell saw a film playing with audio tracks and none
       // of them selected, which is how ExoPlayer answers a soundtrack it cannot decode -
@@ -1407,11 +1519,11 @@ export default function App () {
         if (silenced.current.has(d.itemId)) return
         silenced.current.add(d.itemId)
         try {
-          const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedAudio: true })
+          const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedAudio: true, ...burnOf(d) })
           const { url, mode } = retry
-          if (retry?.needsRelayConsent) setErr('This one needs its sound converting, and this library has not been cleared for the relay yet.')
-          else if (mode === 'transcode' || mode === 'remux') await call('shell.play', { itemId: d.itemId, url, title: d.title || '', startMs: d.positionMs || 0 })
-          else setErr('This one plays without sound on this device, and the host cannot convert it.')
+          if (retry?.needsRelayConsent) setErr('The sound of this film has to be converted first, and you have not allowed this library to use the relay yet.')
+          else if (mode === 'transcode' || mode === 'remux') await call('shell.play', { again: true, itemId: d.itemId, url, title: d.title || '', startMs: d.positionMs || 0 })
+          else setErr('This phone plays this film without sound, and your library cannot convert it.')
         } catch (e) { setErr(e.message) }
       })
     ]
@@ -1425,6 +1537,7 @@ export default function App () {
     const offTheme = onSystemThemeChange(() => applyThemePref(loadThemePref(), { persist: false }))
     window.__pearBack = () => {
       const u = uiRef.current
+      if (u.err) return setErrText('')
       if (u.showNotes) return setNotes(null)
       if (u.sheet) return setSheet(null)
       if (u.castSheet) return setCastSheet(null)
@@ -1453,8 +1566,9 @@ export default function App () {
   }, [])
 
   // The notes wait for anything else that is open.
-  const showNotes = !!(notes && state?.hosts?.length && !(sheet || castSheet || revoking || clearAsk || relayAsk || askTitle || libMenuOpen || donate || showDisplay || resumeOffer || addingLibrary || title))
+  const showNotes = !!(notes && state?.hosts?.length && !(err || sheet || castSheet || revoking || clearAsk || relayAsk || askTitle || libMenuOpen || donate || showDisplay || resumeOffer || addingLibrary || title))
   uiRef.current = {
+    err: !!err,
     youView,
     showNotes,
     sheet: !!sheet,
@@ -1483,23 +1597,16 @@ export default function App () {
       if (gen !== listGenRef.current) return
       setItems((prev) => (append ? [...(prev || []), ...(page.items || [])] : (page.items || [])))
       setCursor(page.cursor || null)
-      setErr('')
     } catch (e) {
       if (gen !== listGenRef.current) return
       // An error ends the skeleton - a placeholder that never resolves reads
-      // as a hang, and the error line says what actually happened.
+      // as a hang, and the message says what actually happened.
       setItems((prev) => prev || [])
-      // With ONE library there is no merged index to answer from, so this throw is the
-      // only thing that reaches the screen - and "could not reach the host" is the
-      // client's vocabulary, not a sentence. Same words as the merged case above.
-      // A LIBRARY THAT REMOVED YOU IS NOT A LIBRARY THAT IS ASLEEP, and the host now
-      // says which it is instead of leaving the phone to guess (2026-08-22).
+      // A LIBRARY THAT IS ASLEEP OR HAS REMOVED THIS PHONE stays that way after an OK, so
+      // the shelf says it in a line of its own (below) and no pop-up repeats it.
       const msg = String(e.message || '')
-      setErr(/no longer shared with you/i.test(msg)
-        ? 'This library is no longer shared with you. Whoever runs it removed this device. You can remove it from Settings.'
-        : /could not reach the host|no answer from the host/i.test(msg)
-          ? 'That computer is not answering, so its films are not showing. It may be asleep, switched off or off the internet.'
-          : msg)
+      if (/no longer shared with you/i.test(msg) || isNotAnswering(msg)) return
+      setErr(msg)
     }
   }, [])
 
@@ -1671,8 +1778,10 @@ export default function App () {
     if (tab === 'you') loadYou(youView)
   }, [tab, youView, state?.active?.hostKey])
 
+  // `quiet` is a refresh nobody asked for - a film closing, a push from the library -
+  // and a pop-up about one of those answers a question the person never had.
   const loadYouRef = useRef(null)
-  const loadYou = async (view) => {
+  const loadYou = async (view, { quiet = false } = {}) => {
     const gen = ++youGenRef.current
     try {
       if (view === 'continue') {
@@ -1706,10 +1815,10 @@ export default function App () {
         const reqs = (await call('request.all')).items || []
         if (gen === youGenRef.current) { setDevices(devs); setAllRequests(reqs) }
       }
-    } catch (e) { if (gen === youGenRef.current) setErr(e.message) }
+    } catch (e) { if (gen === youGenRef.current && !quiet) setErr(e.message) }
   }
 
-  loadYouRef.current = loadYou
+  loadYouRef.current = (view) => loadYou(view, { quiet: true })
 
   // --- actions --------------------------------------------------------------
 
@@ -1769,7 +1878,7 @@ export default function App () {
     // person says yes and then watches an empty player.
     const { openable, openId, lostName } = reach(i)
     if (!openable) {
-      return setErr(`${lostName || 'That library'} cannot reach this film, and this phone has no copy of it.`)
+      return setErr(`This film cannot be played right now. ${lostName || 'That library'} cannot reach it, and this phone has no copy of it.`)
     }
 
     try {
@@ -1816,7 +1925,6 @@ export default function App () {
   // Keeping a copy on this phone, from wherever it is asked for - the long-press
   // sheet and the film's own page. One copy of the words, one copy of the rule.
   const toggleDownload = (i, want) => {
-    setErr('')
     if (want) {
       call('download.start', { itemId: i.id })
         .then(() => { setDlIds((x) => new Set(x).add(i.id)); say('Downloading. Watch it in You, Downloads') })
@@ -2016,7 +2124,7 @@ export default function App () {
       // playing a file direct is the case this exists for.
       const cannot = /cannot skip/i.test(e.message || '')
       setCasting((s) => (s && s.entityId === c.entityId ? { ...s, seeking: false, noSkip: cannot || s.noSkip } : s))
-      setErr(cannot ? 'This TV cannot skip while playing this film' : e.message)
+      setErr(cannot ? 'This TV cannot skip while playing this film.' : e.message)
     }
   }
 
@@ -2107,7 +2215,6 @@ export default function App () {
   const startDemo = async () => {
     if (demoStarting) return
     setDemoStarting(true)
-    setErr('')
     try {
       await call('shell.demoStart')
       await reload()
@@ -2137,6 +2244,8 @@ export default function App () {
   }, [shelfKey])
   const noteArt = useCallback(() => setArtSeen((n) => n + 1), [])
 
+  const popup = err && <ProblemCard text={err} onClose={() => setErr('')} />
+
   if (!state) {
     return (
       <div className='center'>
@@ -2153,21 +2262,27 @@ export default function App () {
   }
   if (!state.active) {
     return (
-      <Onboarding
-        initialLink={pairLink}
-        onPaired={() => { setAddingLibrary(false); setPairLink(''); reload().catch((e) => setErr(e.message)) }}
-        onDemo={demoAvailable ? startDemo : null} demoStarting={demoStarting}
-      />
+      <>
+        <Onboarding
+          initialLink={pairLink}
+          onPaired={() => { setAddingLibrary(false); setPairLink(''); reload().catch((e) => setErr(e.message)) }}
+          onDemo={demoAvailable ? startDemo : null} demoStarting={demoStarting}
+        />
+        {popup}
+      </>
     )
   }
 
   if (addingLibrary) {
     return (
-      <Onboarding
-        initialLink={pairLink} addHost
-        onPaired={() => { setAddingLibrary(false); setPairLink(''); setSeries(null); setSeason(null); reload() }}
-        onCancel={() => { setAddingLibrary(false); setPairLink('') }}
-      />
+      <>
+        <Onboarding
+          initialLink={pairLink} addHost
+          onPaired={() => { setAddingLibrary(false); setPairLink(''); setSeries(null); setSeason(null); reload() }}
+          onCancel={() => { setAddingLibrary(false); setPairLink('') }}
+        />
+        {popup}
+      </>
     )
   }
 
@@ -2199,7 +2314,6 @@ export default function App () {
   const PULL_TRIGGER = 60
 
   const refreshLibrary = async () => {
-    setErr('')
     // The connection first. Every read below rides connected(), which redials a
     // dropped link on demand - so a reload here is what turns "cannot reach the
     // host" back into a shelf, which is the reason somebody pulled.
@@ -2252,8 +2366,6 @@ export default function App () {
       <button className='backarrow' onClick={() => setTitle(null)} aria-label='Back to the library'>
         <CaretLeft size={22} />
       </button>
-
-      {err && <div className='error'>{err}</div>}
 
       {/* A wide screen puts the poster BESIDE the facts (#223 follow-up). Both
           wrappers are display:contents on a phone, so the upright layout does
@@ -2444,9 +2556,7 @@ export default function App () {
         ><CaretLeft size={22} /></button>
       )}
 
-      {err && <div className='error'>{err}</div>}
-
-      {/* CUT OFF, AND IT STAYS SAID. This used to be the transient error line above,
+      {/* CUT OFF, AND IT STAYS SAID. This used to be a transient error line,
           which is wrong twice over: on a phone with more than one library the next
           successful list wipes it a second later (watched on the iPhone, 2026-08-27,
           filming the revoke - the film stopped and nothing on screen said why), and it
@@ -2946,7 +3056,7 @@ export default function App () {
                 onClick={() => { if (!h.active && !h.revoked) call('hosts.setActive', { hostKey: h.hostKey }).then(() => { setSeries(null); setSeason(null); reload() }).catch((e) => setErr(e.message)) }}
                 style={{ cursor: h.active || h.revoked ? 'default' : 'pointer' }}
               >
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0 }} role={h.active || h.revoked ? undefined : 'button'}>
                   <div className='label'>
                     {h.libraryName || 'Library'}
                     {h.active && !h.revoked && (
@@ -3423,7 +3533,7 @@ export default function App () {
             // The dot's tap-through: entering You while downloads run lands on
             // the Downloads view they point at. Moving WITHIN You stays free.
             if (k === 'you' && tab !== 'you' && dlRunning.length > 0) setYouView('downloads')
-            setTab(k); setErr('')
+            setTab(k)
           }}
         />
       </div>
@@ -3621,6 +3731,8 @@ export default function App () {
       )}
 
       {donate && <DonationSheet onClose={() => setDonate(false)} />}
+
+      {popup}
 
       {toast && <div className='toast'>{toast}</div>}
     </div>

@@ -19,6 +19,8 @@ export type DecoderInfo = {
 // any of them. Tracks present and none selected is a film in silence - ExoPlayer
 // raises no error for a soundtrack it cannot decode.
 export type AudioTrackFact = {
+  id: string | null
+  label: string | null
   mime: string | null
   codecs: string | null
   channels: number
@@ -37,6 +39,7 @@ export type AudioSelection = {
 type DecoderProbeNative = {
   probe (): DecoderInfo[]
   audioSelection (player: unknown): Promise<AudioSelection>
+  errorCode (player: unknown): Promise<number | null>
 }
 
 let native: DecoderProbeNative | null = null
@@ -61,6 +64,16 @@ export async function audioSelection (player: unknown): Promise<AudioSelection |
   if (!native || typeof native.audioSelection !== 'function') return null
   try {
     return await native.audioSelection(player)
+  } catch {
+    return null
+  }
+}
+
+// media3's error code for what stopped the player. null on an iPhone.
+export async function errorCode (player: unknown): Promise<number | null> {
+  if (!native || typeof native.errorCode !== 'function') return null
+  try {
+    return await native.errorCode(player)
   } catch {
     return null
   }

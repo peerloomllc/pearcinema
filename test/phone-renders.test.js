@@ -122,11 +122,9 @@ async function open (answers = {}, { settleMs = 260 } = {}) {
     // own source and could never fail. The dashboard harness learned this the hard way.
     text: () => win.document.getElementById('root').textContent,
     click: (el) => el.dispatchEvent(new win.Event('click', { bubbles: true })),
-    // A TILE IS NOT A BUTTON. Posters and rows are driven by usePress - pointerdown then
-    // pointerup - so a synthetic click sails straight past them and the test watches a
-    // screen that was never touched. This is the single most likely reason a phone-UI
-    // test fails while the app works.
-    // AND THE EVENT NAME IS CASED, which is a Preact-in-JSDOM trap rather than an app
+    // A FINGER: pointerdown, pointerup, then the click, which is the one that opens things.
+    // The pointer half times a hold, so a test of a long press needs both.
+    // THE EVENT NAME IS CASED, which is a Preact-in-JSDOM trap rather than an app
     // one. Preact lowercases an `onFoo` prop only when `onfoo` exists on the element;
     // JSDOM does not implement pointer events, so `onpointerdown` is absent and the
     // listener is registered as 'PointerDown' with its capitals intact. Firing both
@@ -134,7 +132,10 @@ async function open (answers = {}, { settleMs = 260 } = {}) {
     press: (el) => {
       for (const name of ['pointerdown', 'PointerDown']) el.dispatchEvent(new win.Event(name, { bubbles: true }))
       for (const name of ['pointerup', 'PointerUp']) el.dispatchEvent(new win.Event(name, { bubbles: true }))
+      el.dispatchEvent(new win.Event('click', { bubbles: true }))
     },
+    // What the shell or the worklet pushes at the page.
+    push: (name, data) => win.__pearEvent(name, data),
     settle: (ms = 60) => new Promise((r) => setTimeout(r, ms)),
     // The pressable part of a poster tile is an inner div, not the .album card - the card
     // also holds the bookmark, which deliberately swallows its own pointer events so
@@ -532,7 +533,7 @@ test('A FILM NOBODY CAN REACH REFUSES BEFORE THE RESUME PROMPT', async (t) => {
   await settle(140)
 
   assert.equal(called('stream.url').length, 0, 'and never asks for a stream it cannot have')
-  assert.match(text(), /The Loft cannot reach this film/)
+  assert.match(text(), /The Loft cannot reach it/)
   assert.match(text(), /this phone has no copy of it/)
   void doc
 })
@@ -564,10 +565,8 @@ test('A BUTTON INSIDE A ROW IS NOT THE ROW', async (t) => {
   const trash = row.querySelector('button')
   assert.ok(trash, 'with something to remove it')
 
-  // A FINGER FIRES BOTH: pointerdown, pointerup, then click. The row listens to the
-  // first two and the button to the last, which is exactly how one press did both.
+  // A finger fires pointerdown, pointerup and click, and all three reach the row too.
   press(trash)
-  click(trash)
   await settle(200)
 
   assert.equal(called('stream.url').length, 0, 'pressing remove does not start the film')
@@ -1243,7 +1242,7 @@ test('THE SHELL NOTICES A FILM PLAYING WITH NO SOUND TRACK, and the page retries
   assert.match(shell, /__pearEvent\('player:silent'/, 'the page hears it as player:silent')
   assert.ok(PAGE.includes('player:silent'), 'the built page listens for it')
   assert.ok(PAGE.includes('deviceRefusedAudio'), 'and asks stream.url again with the audio refusal')
-  assert.ok(PAGE.includes('This one plays without sound on this device, and the host cannot convert it.'))
+  assert.ok(PAGE.includes('This phone plays this film without sound, and your library cannot convert it.'))
 })
 
 test('THE TELEVISION PICKER NAMES A ROKU WAITING ON ITS CHANNEL, and says which channel', async (t) => {
@@ -1352,4 +1351,225 @@ test('WHAT\'S NEW LISTS EVERY VERSION, and on an iPhone it names no downloads', 
   const ios = await notes({ platform: 'ios', downloads: false })
   assert.match(ios, /1\.1\.4/)
   assert.doesNotMatch(ios, /download/i)
+})
+
+/* ---------------------------------------- a failure is seen where it happens -- */
+
+const failing = (message) => () => { throw new Error(message) }
+const problem = (h) => h.doc.querySelector('[role="alertdialog"]')
+
+test('A FAILURE SHOWS ON THE PAGE IT HAPPENED ON, and stays until it is closed', async (t) => {
+  // Every failure went into one line that only the Library page drew, so an owner whose
+  // Cut off had failed saw the sheet close and nothing else (CIN-09).
+  const h = await openYou(t, 'manage', {
+    'device.list': { items: [{ deviceKey: 'k2', label: 'Old phone', platform: 'android' }] },
+    'request.all': { items: [] },
+    'device.revoke': failing('could not reach the host')
+  })
+  h.click(h.labelled('Cut off Old phone'))
+  await h.settle()
+  h.click(h.button(/^\s*Cut off$/))
+  await h.settle(120)
+
+  assert.ok(problem(h), 'the You page says it failed')
+  assert.match(problem(h).textContent, /Your library is not answering/, 'in plain words')
+  assert.doesNotMatch(h.text(), /could not reach the host/, "and not in the client's")
+
+  // The next list that loaded used to wipe it.
+  h.click(h.button(/^Library$/))
+  await h.settle(300)
+  assert.ok(problem(h), 'another page loading does not take it away')
+  h.click(h.button(/^OK$/))
+  await h.settle()
+  assert.equal(problem(h), null, 'OK does')
+})
+
+test('A MESSAGE WHILE A FILM IS OPEN GOES TO THE PLAYER, which covers the page', async (t) => {
+  const h = await open({
+    'shell.problem': { shown: true },
+    'stream.url': failing('host timed out')
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:burn', { itemId: 'metropolis', subtitleId: 's1', title: 'Metropolis', positionMs: 1000 })
+  await h.settle(120)
+  assert.match(h.called('shell.problem')[0].args.text, /Your library is not answering/)
+  assert.equal(problem(h), null, 'and is not drawn a second time underneath')
+})
+
+test('A LIBRARY THAT IS ASLEEP IS A LINE ON THE SHELF, not a pop-up that comes back', async (t) => {
+  const base = defaultAnswers()['app.state']
+  const h = await open({
+    'app.state': { ...base, hosts: [{ ...base.hosts[0], online: false, absent: true }], live: [] },
+    'library.list': failing('could not reach the host')
+  })
+  t.after(() => h.dom.window.close())
+  assert.match(h.text(), /The Cinema cannot be reached right now/)
+  assert.equal(problem(h), null)
+})
+
+/* --------------------------------------------- the connection or the film -- */
+
+const STOPPED = { itemId: 'metropolis', title: 'Metropolis', positionMs: 754000, code: 2001 }
+
+test('A LOST CONNECTION GOES ON AT THE SAME PLACE, and the phone is not marked as unable', async (t) => {
+  // Any player error used to mean the video chip had refused the film (CIN-10).
+  let asked = 0
+  const h = await open({
+    'stream.check': { kind: 'link', up: false },
+    'stream.url': () => {
+      if (++asked === 1) throw new Error('could not reach the host')
+      return { url: 'http://127.0.0.1:1234/s/metropolis', mode: 'direct' }
+    }
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:error', { ...STOPPED, burnSubtitleId: 's7' })
+  await h.settle(200)
+  assert.match(h.called('shell.wait')[0].args.text, /Reconnecting/, 'the player says so while it tries')
+  assert.equal(h.called('shell.play').length, 0)
+
+  await h.settle(2300)
+  const play = h.called('shell.play')[0]
+  assert.ok(play, 'it tries again until the library is back')
+  assert.equal(play.args.startMs, 754000, 'the same place')
+  assert.equal(play.args.again, true, 'as the same film, so subtitles and language stay')
+  for (const c of h.called('stream.url')) {
+    assert.equal(c.args.deviceRefusedVideo, undefined, 'and never says this phone refused the film')
+    assert.equal(c.args.burnSubtitleId, 's7', 'with the subtitles that were in the picture')
+  }
+})
+
+test('CLOSING THE FILM ENDS THE RECONNECT', async (t) => {
+  const h = await open({
+    'stream.check': { kind: 'link', up: false },
+    'stream.url': failing('could not reach the host')
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:error', STOPPED)
+  await h.settle(150)
+  h.push('player:closed', { itemId: 'metropolis', positionMs: 754000 })
+  const before = h.called('stream.url').length
+  await h.settle(2400)
+  assert.equal(h.called('stream.url').length, before, 'nobody is waiting for it any more')
+  assert.equal(h.called('shell.problem').length, 0)
+})
+
+test('A FILM THAT HANGS WITHOUT AN ERROR is reconnected, and one that is only slow is left alone', async (t) => {
+  // An iPhone's player gives up on a stream after an outage and reports nothing
+  // (Simulator, 2026-12-30): the film stayed frozen after the library was back.
+  let why = { kind: 'film', up: true }
+  const h = await open({
+    'stream.check': () => why,
+    'stream.url': { url: 'http://127.0.0.1:1234/hls/metropolis.m3u8', mode: 'remux' }
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:stalled', { ...STOPPED, code: undefined })
+  await h.settle(120)
+  assert.equal(h.called('stream.url').length, 0, 'a film being converted is not restarted, and not called unplayable')
+
+  why = { kind: 'link', up: false }
+  h.push('player:stalled', { ...STOPPED, code: undefined })
+  await h.settle(120)
+  assert.equal(h.called('stream.url')[0].args.deviceRefusedVideo, undefined)
+  assert.equal(h.called('shell.play')[0].args.startMs, 754000)
+})
+
+test('A SECOND ALARM DOES NOT START A SECOND RECONNECT', async (t) => {
+  const h = await open({
+    'stream.check': { kind: 'link', up: false },
+    'stream.url': failing('could not reach the host')
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:stalled', STOPPED)
+  await h.settle(120)
+  h.push('player:stalled', STOPPED)
+  await h.settle(120)
+  assert.equal(h.called('shell.wait').length, 1)
+})
+
+test('A FILM THIS PHONE CANNOT PLAY IS STILL CONVERTED, and says why when that fails too', async (t) => {
+  const h = await open({
+    'stream.check': { kind: 'film', up: true },
+    'stream.url': { url: 'http://127.0.0.1:1234/hls/metropolis.m3u8', mode: 'transcode' }
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:error', { ...STOPPED, code: 4003 })
+  await h.settle(150)
+  assert.equal(h.called('stream.url')[0].args.deviceRefusedVideo, true)
+  assert.equal(h.called('shell.play')[0].args.startMs, 754000)
+
+  h.push('player:error', { ...STOPPED, code: 4003 })
+  await h.settle(150)
+  assert.equal(h.called('shell.play').length, 1, 'converted once, not for ever')
+  const said = h.called('shell.problem')[0].args
+  assert.equal(said.film, true)
+  assert.match(said.text, /This phone cannot play this film/)
+})
+
+test('A FILM THAT NEVER GETS PAST ONE POINT is converted, however good the connection', async (t) => {
+  // A server that answers every time and fails on the same bytes is not a bad connection.
+  const h = await open({
+    'stream.check': { kind: 'link', up: true },
+    'stream.url': (a) => ({ url: 'http://127.0.0.1:1234/x', mode: a.deviceRefusedVideo ? 'transcode' : 'direct' })
+  })
+  t.after(() => h.dom.window.close())
+  for (let i = 0; i < 4; i++) { h.push('player:error', STOPPED); await h.settle(120) }
+  const asks = h.called('stream.url').map((c) => !!c.args.deviceRefusedVideo)
+  assert.deepEqual(asks, [false, false, false, true])
+
+  // Dropping twice in different places is a train, not a broken film.
+  const far = await open({
+    'stream.check': { kind: 'link', up: true },
+    'stream.url': { url: 'http://127.0.0.1:1234/x', mode: 'direct' }
+  })
+  t.after(() => far.dom.window.close())
+  for (let i = 0; i < 5; i++) { far.push('player:error', { ...STOPPED, positionMs: i * 60000 }); await far.settle(120) }
+  assert.ok(far.called('stream.url').every((c) => !c.args.deviceRefusedVideo))
+})
+
+/* ------------------------------------------------------- without a finger -- */
+
+test('A SCREEN READER CAN OPEN A FILM: posters and rows are buttons and answer a bare click', async (t) => {
+  // TalkBack and VoiceOver send a click with no pointer behind it (CIN-15).
+  const h = await open()
+  t.after(() => h.dom.window.close())
+  const poster = h.tile(/Metropolis/)
+  assert.equal(poster.getAttribute('role'), 'button')
+  assert.equal(poster.querySelector('.blank').getAttribute('aria-hidden'), 'true', 'the placeholder letters are not read out')
+  assert.equal(poster.querySelector('button'), null, 'no button inside the button')
+  h.click(poster)
+  await h.settle(120)
+  assert.ok(h.button(/^\s*Watch/), 'the film opened')
+
+  const you = await openYou(t)
+  const row = you.doc.querySelector('li.track [role="button"]')
+  assert.match(row.textContent, /Metropolis/)
+  assert.equal(row.querySelector('button'), null, 'the bin stays a button of its own')
+  you.click(row)
+  await you.settle(120)
+  assert.ok(you.button(/Resume at|Watch/))
+})
+
+test('A HOLD OPENS THE MENU AND NOT THE FILM, though a click follows it', async (t) => {
+  const h = await open()
+  t.after(() => h.dom.window.close())
+  const poster = h.tile(/Metropolis/)
+  for (const name of ['pointerdown', 'PointerDown']) poster.dispatchEvent(new h.win.Event(name, { bubbles: true }))
+  await h.settle(520)
+  for (const name of ['pointerup', 'PointerUp']) poster.dispatchEvent(new h.win.Event(name, { bubbles: true }))
+  h.click(poster)
+  await h.settle(120)
+  assert.ok(h.button(/Mark watched/), 'the menu is open')
+  assert.equal(h.doc.querySelector('.titlescreen'), null, 'and the film is not')
+})
+
+test('EVERY PLAYER CONTROL HAS A NAME, and the time bar can be moved without a finger', () => {
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.tsx'), 'utf8')
+  for (const name of ['Close the film', 'Audio and subtitles', 'Previous episode', 'Back 10 seconds', 'Forward 10 seconds', 'Next episode', 'Show the controls', 'Play this on a television']) {
+    assert.ok(shell.includes(`accessibilityLabel='${name}'`), name)
+  }
+  assert.match(shell, /accessibilityRole='adjustable'/)
+  assert.match(shell, /onAccessibilityAction=/)
+  assert.match(shell, /setInterval\(\(\) => askAgain\('player:stalled'\), 15000\)/, 'and a film that waits without an error is looked at')
+  assert.match(shell, /rolling && !reader\.current/, 'the controls do not hide while a screen reader is on')
+  assert.match(shell, /!\(readerOn && controlsOn\) && \(\s*<Pressable\s*style=\{StyleSheet\.absoluteFill\}/, 'and the layer behind them is gone, or it takes the touches meant for the time bar')
 })

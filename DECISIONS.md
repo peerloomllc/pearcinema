@@ -2,6 +2,35 @@
 
 Append-only, newest on top. Per Constitution §4.
 
+## 2026-12-29 - A film that stops: the connection or the film, and where a failure is said
+Tier: T2. Approved by Tim on 2026-12-29.
+
+Every player error used to mean "this phone cannot decode the film", so a dropped
+connection marked the video type as refused and asked for a conversion. The worklet now
+says which it was (`stream.check`). Android's error code decides where there is one: 2xxx is
+reading, 3xxx and up is the film. An iPhone gives only a translated sentence, so there the
+connection is the evidence: it does not answer a ping, or film data was lost in the last 90
+seconds.
+
+A lost connection is retried for two minutes and the film goes on at the same place with the
+same subtitles and language. Nothing about the phone's abilities is recorded. If the library
+answers and the film still stops three times within 15 seconds of one place, it is converted
+as before.
+
+An iPhone's player gives up on a stream after a few failed pieces without reporting an error
+and does not start again. So a film that has been waiting for 15 seconds is checked too. If
+the connection is fine it is left alone, because a conversion can take that long to start.
+
+A ping that gets no answer in 5 seconds closes the connection. A phone whose wifi went away
+keeps one that looks open, and every request would wait on it.
+
+Failures are drawn once, as a pop-up over whatever is on screen, over the player when a film
+is open. It stays until it is closed. A library that is asleep or has removed this phone is
+a line on the shelf and has no pop-up, because it stays true after an OK.
+
+The audio list is for films played as they are, on Android and iPhone. A converted film
+carries one soundtrack, chosen by the host. In TODO.
+
 ## 2026-12-29 - Backups, folder paths, the settings file, dashboard headers and the ffmpeg license
 Tier: T2. Approved by Tim on 2026-12-29. Same answers as PearTune's of the same day where
 both apps have the question.

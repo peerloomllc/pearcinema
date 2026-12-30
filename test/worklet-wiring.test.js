@@ -164,3 +164,16 @@ test('NO PATH INTO A DOWNLOAD SKIPS THE GUEST RULE', () => {
   const fetched = body.indexOf('await refuseGuest(c)')
   assert.ok(fetched > pin && fetched < body.indexOf('media.decide'), 'and before a new one is fetched')
 })
+
+test('A STOPPED FILM IS EXPLAINED BY THE CONNECTION IT CAME OVER', () => {
+  const body = method('stream.check')
+  assert.match(body, /cache\.has\(id\)/, 'a film kept on the phone has no connection to blame')
+  assert.match(body, /linkAlive\(streamLib\)/, 'the library that was serving it is asked, not the active one')
+  assert.match(method('stream.url'), /streamLib = libraryForId\(itemId\)/)
+  // A phone that lost its wifi keeps a connection that looks open. Left alone, every
+  // reconnect would wait on it.
+  const at = src.indexOf('async function linkAlive')
+  assert.match(src.slice(at, at + 900), /c\.close\(\)/)
+  // An iPhone gives no error code, so each way film data can fail to arrive is noted.
+  assert.ok((src.match(/dataLostAt = Date\.now\(\)/g) || []).length >= 5)
+})
