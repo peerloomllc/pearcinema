@@ -8,7 +8,7 @@
 // back on the same ids. Events push the other way as { event, data }.
 
 import { useEffect, useRef, useState } from 'react'
-import { Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 // expo-linking, NOT react-native's Linking: on the new architecture the RN
 // module's warm 'url' event never fires, so a pairing link tapped while the
@@ -27,7 +27,8 @@ import * as Clipboard from 'expo-clipboard'
 import * as SystemUI from 'expo-system-ui'
 import * as Haptics from 'expo-haptics'
 import b4a from 'b4a'
-import { probe as probeDecoders, audioSelection } from '../modules/decoder-probe'
+import { probe as probeDecoders, audioSelection, errorCode } from '../modules/decoder-probe'
+import { audioRows, findTrack } from '../shell/audio-tracks'
 import * as CastRemote from '../modules/cast-remote'
 import * as SystemBars from '../modules/system-bars'
 import { excludeFromBackup } from '../modules/backup-exclusion'
@@ -306,7 +307,7 @@ export default function App () {
     hideTimer.current = setTimeout(() => {
       let rolling = false
       try { rolling = player.playing } catch {}
-      if (rolling) setControlsOn(false)
+      if (rolling && !reader.current) setControlsOn(false)
     }, 3500)
   }
   const playingRef = useRef<typeof playing>(null)
@@ -315,6 +316,34 @@ export default function App () {
   // film started, which is null - shell.navSet always lands a moment later.
   const navRef = useRef<typeof nav>(null)
   const lastPos = useRef(0)
+
+  // WAITING, SAID. `waiting` is the player loading or stalled, which used to look like
+  // a frozen picture under a pause button. `note` is a line under the spinner when there
+  // is more to say than "wait" (the connection dropped, the film is being converted).
+  const [waiting, setWaiting] = useState(false)
+  const [note, setNote] = useState('')
+  // A FAILURE WHILE A FILM IS OPEN. Drawn here because the player covers the page and
+  // its own pop-up. `film: true` means this film has stopped for good, so the answers
+  // are trying again or closing it.
+  const [problem, setProblem] = useState<{ text: string, film: boolean } | null>(null)
+  const say = (text: string) => { try { AccessibilityInfo.announceForAccessibility(text) } catch {} }
+
+  // With TalkBack or VoiceOver on, the controls stay: somebody who reaches a button by
+  // moving through the screen needs longer than the hide timer gives.
+  const reader = useRef(false)
+  useEffect(() => {
+    const set = (on: boolean) => { reader.current = on; if (on) setControlsOn(true) }
+    AccessibilityInfo.isScreenReaderEnabled().then(set).catch(() => {})
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', set)
+    return () => sub.remove()
+  }, [])
+
+  // THE LANGUAGES OF A FILM THAT PLAYS AS IT IS. A converted film arrives with one
+  // soundtrack, so its list is empty and no choice is offered.
+  const [audioList, setAudioList] = useState<any[]>([])
+  // What was chosen for this film, applied again after a reconnect loads it anew.
+  const wantedAudio = useRef<any>(null)
+  const wantedSub = useRef<any>(null)
 
   // SUBTITLES, both kinds behind one picker. Embedded text tracks ride the
   // native player (ExoPlayer reads them out of the file on direct play;
@@ -325,7 +354,10 @@ export default function App () {
   // own timeline, so one cue lookup serves both.
   const [subTracks, setSubTracks] = useState<any[]>([])
   const [subPicker, setSubPicker] = useState(false)
-  const [activeSub, setActiveSub] = useState<string | null>(null)
+  const [activeSub, setActiveSubState] = useState<string | null>(null)
+  const activeSubRef = useRef<string | null>(null)
+  const setActiveSub = (v: string | null) => { activeSubRef.current = v; setActiveSubState(v) }
+  const [subLoading, setSubLoading] = useState(false)
   const [cueText, setCueText] = useState('')
   const cuesRef = useRef<Cue[]>([])
   // Where the bottom of the PICTURE is, in wrap coordinates. The video sits
@@ -631,16 +663,33 @@ export default function App () {
     // real frames surfaces here as a player error; the UI answers by asking for
     // the stream again with the honest self-description, and the host usually
     // decides transcode. Without this, an over-declaration is a black screen.
-    const errSub = player.addListener('statusChange', (s: any) => {
-      if (s?.status !== 'error') return
+    // A LOST CONNECTION ARRIVES HERE TOO, so the code goes with it: the UI
+    // asks the worklet which of the two it was before it answers.
+    const errSub = player.addListener('statusChange', async (s: any) => {
       const p = playingRef.current
       if (!p) return
+      if (s?.status !== 'error') {
+        setWaiting(s?.status === 'loading')
+        if (s?.status === 'readyToPlay') setNote('')
+        return
+      }
+      // The spinner stays until the UI has an answer: this is not the end yet.
+      setWaiting(true)
+      // Ticks come every five seconds; the player itself knows the exact place.
+      try { if (player.currentTime > 0) lastPos.current = player.currentTime } catch {}
+      const at = lastPos.current
+      const code = await errorCode(player)
+      if (playingRef.current?.itemId !== p.itemId) return
+      const sub = activeSubRef.current
       const payload = JSON.stringify({
         itemId: p.itemId,
         title: p.title,
-        positionMs: Math.round(lastPos.current * 1000),
+        positionMs: Math.round(at * 1000),
+        burnSubtitleId: sub?.startsWith('burn:') ? sub.slice(5) : null,
+        code,
         error: String(s?.error?.message || '')
       })
+      console.log('[shell] player error ' + payload)
       feedWebView(`window.__pearEvent && window.__pearEvent('player:error', ${payload})`)
     })
     // THE NET FOR A SILENT FILM. ExoPlayer raises no error for a soundtrack it
@@ -661,12 +710,21 @@ export default function App () {
         itemId: p.itemId,
         title: p.title,
         positionMs: Math.round(lastPos.current * 1000),
+        burnSubtitleId: activeSubRef.current?.startsWith('burn:') ? activeSubRef.current.slice(5) : null,
         audio: sel.formats.map((f) => ({ mime: f.mime, codecs: f.codecs, channels: f.channels, supported: f.supported }))
       })
       feedWebView(`window.__pearEvent && window.__pearEvent('player:silent', ${payload})`)
     }
     const readySub = player.addListener('statusChange', (s: any) => { if (s?.status === 'readyToPlay') checkSound() })
-    const tracksSub = player.addListener('availableAudioTracksChange', () => { checkSound() })
+    const tracksSub = player.addListener('availableAudioTracksChange', () => {
+      const again = findTrack(player.availableAudioTracks, wantedAudio.current)
+      if (again) try { player.audioTrack = again } catch {}
+      checkSound()
+    })
+    const subsSub = player.addListener('availableSubtitleTracksChange', () => {
+      const again = findTrack(player.availableSubtitleTracks, wantedSub.current)
+      if (again) try { player.subtitleTrack = again } catch {}
+    })
     // THE FILM RAN OUT. Only ever the card, never the next episode straight
     // away - a cut from the last frame of one to the first of the next, with
     // no way to stop it, is the thing everybody turns autoplay off to escape.
@@ -687,7 +745,7 @@ export default function App () {
       const payload = JSON.stringify({ itemId: p.itemId, positionMs: Math.round(lastPos.current * 1000) })
       feedWebView(`window.__pearEvent && window.__pearEvent('player:tick', ${payload})`)
     }, 15000)
-    return () => { sub.remove(); playSub.remove(); errSub.remove(); readySub.remove(); tracksSub.remove(); endSub.remove(); clearInterval(tick) }
+    return () => { sub.remove(); playSub.remove(); errSub.remove(); readySub.remove(); tracksSub.remove(); subsSub.remove(); endSub.remove(); clearInterval(tick) }
   }, [playing])
 
   // The countdown, one second at a time. It exists only while `left` is a
@@ -745,9 +803,46 @@ export default function App () {
     setUpNext(false); setLeft(null)
     setSubTracks([]); setSubPicker(false); setActiveSub(null); setCueText('')
     cuesRef.current = []
+    wantedAudio.current = null; wantedSub.current = null
+    setAudioList([]); setSubLoading(false)
+    setWaiting(false); setNote(''); setProblem(null)
     clearTimeout(hideTimer.current)
     setControlsOn(true)
     setScrub(null)
+  }
+
+  // Try again, from the pop-up over a film that stopped.
+  const retryFilm = () => {
+    const p = playingRef.current
+    if (!p) return
+    const sub = activeSubRef.current
+    setProblem(null); setWaiting(true)
+    const payload = JSON.stringify({
+      itemId: p.itemId,
+      title: p.title,
+      positionMs: Math.round(lastPos.current * 1000),
+      burnSubtitleId: sub?.startsWith('burn:') ? sub.slice(5) : null
+    })
+    feedWebView(`window.__pearEvent && window.__pearEvent('player:retry', ${payload})`)
+  }
+
+  // Opens the audio and subtitle list with what this film offers right now.
+  const openTracks = async () => {
+    poke()
+    const p = playingRef.current
+    let tracks: any[] = []
+    let current: any = null
+    try { tracks = player.availableAudioTracks || []; current = player.audioTrack } catch {}
+    const sel = await audioSelection(player)
+    if (!p || playingRef.current?.itemId !== p.itemId) return
+    setAudioList(audioRows({ tracks, formats: sel?.formats || null, current } as any))
+    setSubPicker(true)
+  }
+
+  const chooseAudio = (row: any) => {
+    setSubPicker(false)
+    wantedAudio.current = row.track
+    try { player.audioTrack = row.track } catch {}
   }
 
   const togglePlay = () => {
@@ -784,6 +879,13 @@ export default function App () {
     const sec = t % 60
     const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
     return (h > 0 ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0')
+  }
+
+  // The same moment for a screen reader, which reads "1:04:09" as a list of numbers.
+  const sayTime = (s: number) => {
+    const t = Math.max(0, Math.round(s || 0))
+    const part = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '')
+    return [part(Math.floor(t / 3600), 'hour'), part(Math.floor((t % 3600) / 60), 'minute'), part(t % 60, 'second')].filter(Boolean).join(' ') || '0 seconds'
   }
 
   // Previous/Next tapped: pause where we are and hand the intent to the UI,
@@ -859,8 +961,10 @@ export default function App () {
   const chooseSubtitle = async (kind: 'off' | 'embedded' | 'external' | 'burn', track?: any) => {
     const seq = ++subSeqRef.current
     setSubPicker(false)
+    setSubLoading(false)
     cuesRef.current = []
     setCueText('')
+    wantedSub.current = kind === 'embedded' ? track : null
     if (kind === 'burn') {
       setActiveSub('burn:' + track.id)
       try { player.subtitleTrack = null } catch {}
@@ -885,10 +989,22 @@ export default function App () {
     const p = playingRef.current
     if (!p) return
     setActiveSub('ext:' + track.id)
+    setSubLoading(true)
+    say('Getting subtitles')
     const out = await shellCallRef.current?.('subtitle.get', { itemId: p.itemId, subtitleId: track.id })
     if (playingRef.current?.itemId !== p.itemId || subSeqRef.current !== seq) return
+    setSubLoading(false)
     cuesRef.current = parseVtt(out?.result?.vtt || '')
-    if (!cuesRef.current.length) setActiveSub(null)
+    if (!cuesRef.current.length) {
+      setActiveSub(null)
+      showProblem('Those subtitles could not be loaded.', false)
+    }
+  }
+
+  const showProblem = (text: string, film: boolean) => {
+    setProblem({ text, film })
+    setWaiting(false); setNote(''); setSubPicker(false)
+    say(text)
   }
 
   // WebView -> worklet: the other half of the bridge.
@@ -900,6 +1016,14 @@ export default function App () {
     if (msg.method === 'shell.exit') { BackHandler.exitApp(); return }
     if (msg.method === 'shell.play') {
       const { itemId, url, title, startMs, burnedSubtitleId, canCast } = msg.args || {}
+      // THE SAME FILM, LOADED AGAIN: a reconnect, a conversion or subtitles pressed into
+      // the picture. What the person chose stays chosen, and if they closed the film
+      // while the library was answering, it stays closed.
+      const again = !!msg.args?.again
+      if (again && playingRef.current?.itemId !== itemId) {
+        feedWebView(`window.__pearResponse && window.__pearResponse(${JSON.stringify(msg.id)}, ${JSON.stringify({ result: { ok: false, closed: true }, error: null })})`)
+        return
+      }
       // The skin rides fresh plays explicitly; retries, burn restarts and
       // episode hops inherit the one already worn.
       const skin = msg.args?.skin ?? playingRef.current?.skin ?? 'off'
@@ -914,15 +1038,20 @@ export default function App () {
       // knows whether this device holds owner scope and whether the library it is
       // watching has a television configured at all. A button that opens an empty
       // picker is worse than no button.
-      const nextPlaying = { itemId, url, title: title || '', startMs, skin, canCast: !!canCast }
+      const nextPlaying = { itemId, url, title: title || '', startMs, skin, canCast: again ? !!playingRef.current?.canCast : !!canCast }
       playingRef.current = nextPlaying
       subSeqRef.current++
       setPlaying(nextPlaying)
       // A new film starts with no subtitles chosen and a fresh track list -
       // unless this play IS the burned restart, whose choice survives it.
-      setSubTracks([]); setSubPicker(false); setCueText('')
-      setActiveSub(burnedSubtitleId ? 'burn:' + burnedSubtitleId : null)
-      cuesRef.current = []
+      setSubPicker(false); setProblem(null); setWaiting(true)
+      if (!again) {
+        setSubTracks([]); setCueText('')
+        setActiveSub(burnedSubtitleId ? 'burn:' + burnedSubtitleId : null)
+        cuesRef.current = []
+        wantedAudio.current = null; wantedSub.current = null
+        setNote(''); setSubLoading(false)
+      }
       shellCallRef.current?.('subtitle.list', { itemId })
         .then((r) => {
           if (playingRef.current?.itemId !== itemId) return
@@ -946,6 +1075,24 @@ export default function App () {
     if (msg.method === 'shell.stop') {
       stopPlayback()
       feedWebView(`window.__pearResponse && window.__pearResponse(${JSON.stringify(msg.id)}, ${JSON.stringify({ result: { ok: true }, error: null })})`)
+      return
+    }
+    // A line under the spinner while the UI works on a film that stopped.
+    if (msg.method === 'shell.wait') {
+      if (msg.args?.itemId === playingRef.current?.itemId) {
+        setWaiting(true); setNote(String(msg.args?.text || ''))
+        say(String(msg.args?.text || ''))
+      }
+      feedWebView(`window.__pearResponse && window.__pearResponse(${JSON.stringify(msg.id)}, ${JSON.stringify({ result: { ok: true }, error: null })})`)
+      return
+    }
+    // A failure to show. Answers whether it was shown: with no film open the page is
+    // what the person is looking at, and the page has its own pop-up.
+    if (msg.method === 'shell.problem') {
+      const p = playingRef.current
+      const mine = !!p && (!msg.args?.itemId || msg.args.itemId === p.itemId)
+      if (mine) showProblem(String(msg.args?.text || ''), !!msg.args?.film)
+      feedWebView(`window.__pearResponse && window.__pearResponse(${JSON.stringify(msg.id)}, ${JSON.stringify({ result: { shown: mine }, error: null })})`)
       return
     }
     if (msg.method === 'shell.navSet') {
@@ -1189,13 +1336,19 @@ export default function App () {
           mediaCapturePermissionGrantType='grant'
           onPermissionRequest={(ev: any) => { try { ev?.grant?.(ev.resources) } catch {} }}
           style={[styles.web, { marginTop: insets.top, marginLeft: insets.left, marginRight: insets.right }]}
+          // The film covers the page, so a screen reader must not walk into it.
+          importantForAccessibility={playing ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={!!playing}
         />
       )}
 
       {playing && (
-        <View style={styles.playerOverlay}>
+        <View style={styles.playerOverlay} accessibilityViewIsModal>
           <View
             style={styles.videoWrap}
+            // While a card or the list is up, it is the only thing to reach.
+            importantForAccessibility={problem || subPicker || (upNext && nav?.next) ? 'no-hide-descendants' : 'auto'}
+            accessibilityElementsHidden={!!(problem || subPicker || (upNext && nav?.next))}
             onLayout={(e) => {
               const { width, height } = e.nativeEvent.layout
               wrapSizeRef.current = { w: width, h: height }
@@ -1223,6 +1376,9 @@ export default function App () {
             <Pressable
               style={StyleSheet.absoluteFill}
               onPress={() => (controlsOn ? setControlsOn(false) : poke())}
+              accessible={!controlsOn}
+              accessibilityRole='button'
+              accessibilityLabel='Show the controls'
             />
             {/* THE SKINS - purely cosmetic dressings pinned to the PICTURE's
                 edges (Tim, 2026-08-15; PearTune's Winamp-toggle pattern).
@@ -1277,9 +1433,17 @@ export default function App () {
               )
             })()}
 
-            {!!cueText && (
+            {(!!cueText || subLoading) && (
               <View pointerEvents='none' style={[styles.cueWrap, { bottom: cueBottom }]}>
-                <Text style={styles.cue}>{cueText}</Text>
+                <Text style={styles.cue}>{subLoading ? 'Getting subtitles…' : cueText}</Text>
+              </View>
+            )}
+
+            {/* With the controls up, the spinner takes the play button's own place. */}
+            {waiting && (
+              <View pointerEvents='none' style={styles.wait}>
+                {!controlsOn && <ActivityIndicator size={56} color='#e2a13d' accessibilityLabel='Loading' />}
+                {!!note && <Text style={styles.waitTxt}>{note}</Text>}
               </View>
             )}
 
@@ -1303,44 +1467,49 @@ export default function App () {
                 pointerEvents='box-none'
               >
                 <View style={styles.ctlTop}>
-                  <Pressable onPress={stopPlayback} style={styles.ctlBtn} hitSlop={8}>
+                  <Pressable onPress={stopPlayback} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Close the film'>
                     <MaterialIcons name='arrow-back' size={26} color='#efe9df' />
                   </Pressable>
                   <Text style={styles.title} numberOfLines={1}>{playing.title}</Text>
                   {playing.canCast && (
-                    <Pressable onPress={castFromPlayer} style={styles.ctlBtn} hitSlop={8} accessibilityLabel='Play this on a television'>
+                    <Pressable onPress={castFromPlayer} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Play this on a television'>
                       <MaterialIcons name='cast' size={26} color='#efe9df' />
                     </Pressable>
                   )}
-                  <Pressable onPress={() => { poke(); setSubPicker(true) }} style={styles.ctlBtn} hitSlop={8}>
+                  <Pressable onPress={openTracks} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Audio and subtitles'>
                     <MaterialIcons name='closed-caption' size={26} color={activeSub ? '#e2a13d' : '#efe9df'} />
                   </Pressable>
                 </View>
 
                 <View style={styles.ctlCenter} pointerEvents='box-none'>
                   {nav && (
-                    <Pressable disabled={!nav.hasPrev} onPress={() => navTo('prev')} style={[styles.ctlBtn, !nav.hasPrev && styles.ctlOff]} hitSlop={8}>
+                    <Pressable disabled={!nav.hasPrev} onPress={() => navTo('prev')} style={[styles.ctlBtn, !nav.hasPrev && styles.ctlOff]} hitSlop={8} accessibilityRole='button' accessibilityLabel='Previous episode'>
                       <MaterialIcons name='skip-previous' size={40} color='#efe9df' />
                     </Pressable>
                   )}
-                  <Pressable onPress={() => jumpBy(-10)} style={styles.ctlBtn} hitSlop={8}>
+                  <Pressable onPress={() => jumpBy(-10)} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Back 10 seconds'>
                     <MaterialIcons name='replay-10' size={34} color='#efe9df' />
                   </Pressable>
-                  <Pressable onPress={togglePlay} style={styles.ctlBtn} hitSlop={12}>
-                    <MaterialIcons name={isPlaying ? 'pause-circle-filled' : 'play-circle-filled'} size={64} color='#efe9df' />
+                  <Pressable
+                    onPress={togglePlay} disabled={waiting} style={[styles.ctlBtn, styles.ctlPlay]} hitSlop={12}
+                    accessibilityRole='button' accessibilityLabel={waiting ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {waiting
+                      ? <ActivityIndicator size={56} color='#e2a13d' />
+                      : <MaterialIcons name={isPlaying ? 'pause-circle-filled' : 'play-circle-filled'} size={64} color='#efe9df' />}
                   </Pressable>
-                  <Pressable onPress={() => jumpBy(10)} style={styles.ctlBtn} hitSlop={8}>
+                  <Pressable onPress={() => jumpBy(10)} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Forward 10 seconds'>
                     <MaterialIcons name='forward-10' size={34} color='#efe9df' />
                   </Pressable>
                   {nav && (
-                    <Pressable disabled={!nav.hasNext} onPress={() => navTo('next')} style={[styles.ctlBtn, !nav.hasNext && styles.ctlOff]} hitSlop={8}>
+                    <Pressable disabled={!nav.hasNext} onPress={() => navTo('next')} style={[styles.ctlBtn, !nav.hasNext && styles.ctlOff]} hitSlop={8} accessibilityRole='button' accessibilityLabel='Next episode'>
                       <MaterialIcons name='skip-next' size={40} color='#efe9df' />
                     </Pressable>
                   )}
                 </View>
 
                 <View style={styles.ctlBottom}>
-                  <Text style={styles.ctlTime}>{fmtTime(scrub !== null ? scrub * clock.dur : clock.pos)}</Text>
+                  <Text style={styles.ctlTime} accessible={false} importantForAccessibility='no'>{fmtTime(scrub !== null ? scrub * clock.dur : clock.pos)}</Text>
                   <View
                     style={styles.seekWrap}
                     onLayout={(e) => { seekBarWidth.current = e.nativeEvent.layout.width }}
@@ -1352,12 +1521,18 @@ export default function App () {
                     onResponderMove={(e) => scrubAt(e.nativeEvent.locationX)}
                     onResponderRelease={scrubEnd}
                     onResponderTerminate={scrubEnd}
+                    accessible
+                    accessibilityRole='adjustable'
+                    accessibilityLabel='Time in the film'
+                    accessibilityValue={{ min: 0, max: Math.round(clock.dur), now: Math.round(Math.min(clock.pos, clock.dur)), text: `${sayTime(clock.pos)} of ${sayTime(clock.dur)}` }}
+                    accessibilityActions={[{ name: 'increment', label: 'Forward 30 seconds' }, { name: 'decrement', label: 'Back 30 seconds' }]}
+                    onAccessibilityAction={(e) => jumpBy(e.nativeEvent.actionName === 'increment' ? 30 : -30)}
                   >
                     <View style={styles.seekTrack}>
                       <View style={[styles.seekFill, { width: `${Math.round(100 * (scrub !== null ? scrub : (clock.dur > 0 ? Math.min(1, clock.pos / clock.dur) : 0)))}%` }]} />
                     </View>
                   </View>
-                  <Text style={styles.ctlTime}>{fmtTime(clock.dur)}</Text>
+                  <Text style={styles.ctlTime} accessible={false} importantForAccessibility='no'>{fmtTime(clock.dur)}</Text>
                 </View>
               </View>
             )}
@@ -1370,11 +1545,22 @@ export default function App () {
               OUTSIDE it closes; the header and Close stay pinned while the
               tracks scroll between them. */}
           {subPicker && (
-            <Pressable style={styles.subPicker} onPress={() => setSubPicker(false)}>
-              <Pressable style={styles.subCard} onPress={() => {}}>
-                <Text style={styles.subHead}>Subtitles</Text>
+            <Pressable style={styles.subPicker} accessible={false} onPress={() => setSubPicker(false)}>
+              <Pressable style={styles.subCard} accessible={false} onPress={() => {}}>
+                {audioList.length < 2 && <Text style={styles.subHead} accessibilityRole='header'>Subtitles</Text>}
                 <ScrollView style={styles.subScroll}>
-                <Pressable style={styles.subRow} onPress={() => chooseSubtitle('off')}>
+                {audioList.length > 1 && (
+                  <>
+                    <Text style={styles.subHead} accessibilityRole='header'>Audio</Text>
+                    {audioList.map((r: any, i: number) => (
+                      <Pressable key={'aud' + i} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: r.on }} onPress={() => chooseAudio(r)}>
+                        <Text style={[styles.subTxt, r.on && styles.subOn]}>{r.label}</Text>
+                      </Pressable>
+                    ))}
+                    <Text style={styles.subHead} accessibilityRole='header'>Subtitles</Text>
+                  </>
+                )}
+                <Pressable style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: !activeSub }} onPress={() => chooseSubtitle('off')}>
                   <Text style={[styles.subTxt, !activeSub && styles.subOn]}>Off</Text>
                 </Pressable>
                 {(() => {
@@ -1399,13 +1585,13 @@ export default function App () {
                       // An image track the host can press into the picture. The
                       // choice restarts the film as a burned stream - the label
                       // says so, since a beat of buffering follows the tap.
-                      <Pressable key={t.id} style={styles.subRow} onPress={() => chooseSubtitle('burn', t)}>
+                      <Pressable key={t.id} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'burn:' + t.id }} onPress={() => chooseSubtitle('burn', t)}>
                         <Text style={[styles.subTxt, activeSub === 'burn:' + t.id && styles.subOn]}>
                           {labelFor(t) + ' (pressed into the picture)'}
                         </Text>
                       </Pressable>
                     ) : (
-                      <Pressable key={t.id} style={styles.subRow} onPress={() => chooseSubtitle('external', t)}>
+                      <Pressable key={t.id} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'ext:' + t.id }} onPress={() => chooseSubtitle('external', t)}>
                         <Text style={[styles.subTxt, activeSub === 'ext:' + t.id && styles.subOn]}>
                           {labelFor(t) + (t.external ? '' : ' (in the file)')}
                         </Text>
@@ -1419,7 +1605,7 @@ export default function App () {
                   let embedded: any[] = []
                   try { embedded = player.availableSubtitleTracks || [] } catch {}
                   return embedded.map((t: any, i: number) => (
-                    <Pressable key={'emb' + i} style={styles.subRow} onPress={() => chooseSubtitle('embedded', t)}>
+                    <Pressable key={'emb' + i} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'emb:' + (t?.id ?? t?.label ?? '') }} onPress={() => chooseSubtitle('embedded', t)}>
                       <Text style={[styles.subTxt, activeSub === 'emb:' + (t?.id ?? t?.label ?? '') && styles.subOn]}>
                         {(t.label || t.language || `Track ${i + 1}`) + ' (in the file)'}
                       </Text>
@@ -1430,7 +1616,7 @@ export default function App () {
                   <Text style={styles.subNone}>No subtitle files for this one - anything listed above came from inside the file.</Text>
                 )}
                 </ScrollView>
-                <Pressable style={styles.subRow} onPress={() => setSubPicker(false)}>
+                <Pressable style={styles.subRow} accessibilityRole='button' onPress={() => setSubPicker(false)}>
                   <Text style={styles.subTxt}>Close</Text>
                 </Pressable>
               </Pressable>
@@ -1465,7 +1651,7 @@ export default function App () {
                 </View>
 
                 <View style={styles.nextActs}>
-                  <Pressable style={styles.nextBtn} onPress={() => navTo('next')}>
+                  <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={() => navTo('next')}>
                     <MaterialIcons name='play-arrow' size={20} color='#1c1305' />
                     <Text style={styles.nextBtnTxt}>
                       {left === null ? 'Play now' : `Play now (${Math.max(0, left)})`}
@@ -1473,6 +1659,7 @@ export default function App () {
                   </Pressable>
                   <Pressable
                     style={styles.nextGhost}
+                    accessibilityRole='button'
                     onPress={() => { setLeft(null); setUpNext(false); poke() }}
                   >
                     <Text style={styles.nextGhostTxt}>Cancel</Text>
@@ -1490,6 +1677,8 @@ export default function App () {
 
                 <Pressable
                   style={styles.nextAuto}
+                  accessibilityRole='checkbox'
+                  accessibilityState={{ checked: nav.autoplay }}
                   onPress={() => {
                     const on = !nav.autoplay
                     setNav((n) => (n ? { ...n, autoplay: on } : n))
@@ -1509,6 +1698,34 @@ export default function App () {
               </View>
             </View>
           )}
+
+          {/* The page's own pop-up, drawn again for the one place that covers it. */}
+          {problem && (
+            <View style={styles.subPicker}>
+              <View style={styles.probCard} accessibilityRole='alert'>
+                <Text style={styles.probHead} accessibilityRole='header'>{problem.film ? 'This film stopped' : 'That did not work'}</Text>
+                <Text style={styles.probTxt}>{problem.text}</Text>
+                <View style={styles.nextActs}>
+                  {problem.film
+                    ? (
+                      <>
+                        <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={retryFilm}>
+                          <Text style={styles.nextBtnTxt}>Try again</Text>
+                        </Pressable>
+                        <Pressable style={styles.nextGhost} accessibilityRole='button' onPress={stopPlayback}>
+                          <Text style={styles.nextGhostTxt}>Close film</Text>
+                        </Pressable>
+                      </>
+                      )
+                    : (
+                      <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={() => { setProblem(null); poke() }}>
+                        <Text style={styles.nextBtnTxt}>OK</Text>
+                      </Pressable>
+                      )}
+                </View>
+              </View>
+            </View>
+          )}
         </View>
       )}
     </View>
@@ -1525,6 +1742,20 @@ const styles = StyleSheet.create({
   ctlBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingBottom: 18 },
   ctlBtn: { padding: 4 },
   ctlOff: { opacity: 0.35 },
+  // One size for both, so nothing beside it moves when the spinner comes and goes.
+  ctlPlay: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
+  wait: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  // Hung below the middle rather than stacked, so the spinner itself stays centred.
+  waitTxt: {
+    position: 'absolute', top: '50%', marginTop: 52, left: 24, right: 24,
+    color: '#efe9df', fontSize: 15, lineHeight: 21, textAlign: 'center'
+  },
+  probCard: {
+    width: '100%', maxWidth: 360, backgroundColor: '#1a1712', borderColor: '#2e2820',
+    borderWidth: 1, borderRadius: 14, padding: 18, gap: 12
+  },
+  probHead: { color: '#efe9df', fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  probTxt: { color: '#efe9df', fontSize: 15, lineHeight: 21, textAlign: 'center' },
   filmStrip: {
     position: 'absolute', flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(8,8,8,0.92)',

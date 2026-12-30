@@ -67,6 +67,7 @@ const caps = require('./capabilities')
 const relay = require('./relay')
 const revoke = require('./revoked')
 const hlsRoutes = require('./hls-routes')
+const trouble = require('./playback-trouble')
 const demo = require('./demo')
 
 // --- the demo library -------------------------------------------------------
@@ -377,6 +378,11 @@ const refusedVideo = new Map()
 // describe the device the way the retry's stream.url did.
 const refusedAudio = new Map()
 
+// When film data last failed to arrive, and which library the running film comes
+// from. Together they answer stream.check: did the film stop or did the link?
+let dataLostAt = 0
+let streamLib = null
+
 // The image subtitle track the viewer chose for an item, to be BURNED into the
 // picture by the host - per item, set and cleared by stream.url. Rides the
 // capability declaration for the same reason data saver does: one seam covers
@@ -572,6 +578,7 @@ async function connectedLib (libraryId) {
       // Fold in this connection's last stretch BEFORE forgetting it was relayed - a film
       // ending is exactly when the biggest uncounted delta exists.
       try { sampleRelayUsage() } catch {}
+      dataLostAt = Date.now()
       relayedLibs.delete(libraryId)
       relayBytesSeen.delete(libraryId)
       relayAddr.delete(libraryId)
@@ -671,6 +678,25 @@ const libraryLinks = {
   },
   async resume () {
     for (const lib of this.libs) connectedLib(lib).catch((e) => log('wake:dial-failed', { libraryId: lib, err: e.message }))
+  }
+}
+
+// Does this library still answer? A phone that lost its wifi keeps a connection that
+// looks open and carries nothing, and a request into it waits for ever. One that does
+// not answer is closed, so the next request dials a new one.
+const PING_MS = 5000
+async function linkAlive (libraryId) {
+  const c = hostConns.get(libraryId)?.client
+  if (!c?.conn || c.conn.destroyed) return false
+  // Data that arrived just now is the answer, and a ping would queue behind it.
+  if (Date.now() - (c.lastActivityAt || 0) < 2000) return true
+  try {
+    await raced(c.ping(), PING_MS)
+    return true
+  } catch {
+    log('link:not-answering', { libraryId })
+    c.close().catch(() => {})
+    return false
   }
 }
 
@@ -1230,7 +1256,10 @@ function startExportDownload ({ c, itemId, srcId = itemId, item, active }) {
 }
 
 const shim = createAudioShim({
-  log: (m, d) => log(m, d),
+  log: (m, d) => {
+    if (m === 'shim:stream-failed') dataLostAt = Date.now()
+    log(m, d)
+  },
   cache,
   defaultClient: () => connected(),
   // Multi-host routing (proposal 2026-08-16 §5): the shim resolves each
@@ -1304,6 +1333,7 @@ const shim = createAudioShim({
         res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'cache-control': 'no-store' })
         res.end(body)
       } catch (e) {
+        dataLostAt = Date.now()
         log('hls:playlist-failed', { err: e.message })
         try { res.writeHead(502); res.end() } catch {}
       }
@@ -1332,6 +1362,7 @@ const shim = createAudioShim({
         })
         if (!dead) { try { res.end() } catch {} }
       } catch (e) {
+        dataLostAt = Date.now()
         log('hls:init-failed', { err: e.message })
         try { res.destroy() } catch {}
       }
@@ -1367,6 +1398,7 @@ const shim = createAudioShim({
         cancelSeg = null
         if (!dead) { try { res.end() } catch {} }
       } catch (e) {
+        dataLostAt = Date.now()
         log('hls:segment-failed', { seq, err: e.message })
         try { res.destroy() } catch {}
       }
@@ -2253,6 +2285,7 @@ const methods = {
     // the one that suits this device. A burn request stays on the asked-for
     // copy - the subtitle id the person chose belongs to THAT file.
     if (!burnSubtitleId) itemId = pickCopyId(itemId)
+    streamLib = libraryForId(itemId)
 
     // The burn choice is per playback, so EVERY stream.url settles it: a call
     // that asks for a track sets it, any other call clears it - starting a
@@ -2321,6 +2354,21 @@ const methods = {
     }
     return { url: shim.urlFor(itemId), mode: verdict?.mode || 'direct' }
   },
+
+  // The player stopped with an error. `kind` is 'link' when the connection is the
+  // cause and 'film' when this phone cannot play the film; `up` says whether the
+  // library answers right now. See src/playback-trouble.js.
+  'stream.check': async ({ itemId, code = null }) => {
+    const id = String(itemId)
+    // Played from this phone: there is no connection to blame.
+    if (demoMode() || (cache.has(id) && !burnSub.has(id))) return { kind: 'film', up: true }
+    const lost = dataLostAt
+    const up = streamLib ? await linkAlive(streamLib) : true
+    const out = { kind: trouble.errorKind({ code, up, lostMsAgo: lost ? Date.now() - lost : null }), up }
+    log('stream:check', { itemId: id.slice(0, 8), code, ...out })
+    return out
+  },
+
   'art.base': async () => ({ base: shim.artBase() }),
 
   'ping': async () => (await connected()).ping()

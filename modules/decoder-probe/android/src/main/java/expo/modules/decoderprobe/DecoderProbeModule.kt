@@ -73,6 +73,8 @@ class DecoderProbeModule : Module() {
           selected = selected || isSelected
           supported = supported || isSupported
           formats.add(mapOf(
+            "id" to f.id,
+            "label" to f.label,
             "mime" to f.sampleMimeType,
             "codecs" to f.codecs,
             "channels" to f.channelCount,
@@ -88,6 +90,13 @@ class DecoderProbeModule : Module() {
         "supported" to supported,
         "formats" to formats
       )
+    }.runOnQueue(Queues.MAIN)
+
+    // WHY THE PLAYER STOPPED, as media3's own error code. expo-video passes on
+    // the sentence only, and that is not something to decide by. Null while
+    // nothing is wrong.
+    AsyncFunction("errorCode") { player: VideoPlayer ->
+      player.player.playerError?.errorCode
     }.runOnQueue(Queues.MAIN)
   }
 }
