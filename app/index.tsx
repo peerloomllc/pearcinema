@@ -1433,7 +1433,7 @@ export default function App () {
               )
             })()}
 
-            {(!!cueText || subLoading) && (
+            {(!!cueText || subLoading) && !note && (
               <View pointerEvents='none' style={[styles.cueWrap, { bottom: cueBottom }]}>
                 <Text style={styles.cue}>{subLoading ? 'Getting subtitles…' : cueText}</Text>
               </View>
