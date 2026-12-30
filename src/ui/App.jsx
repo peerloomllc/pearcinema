@@ -3048,7 +3048,7 @@ export default function App () {
                 onClick={() => { if (!h.active && !h.revoked) call('hosts.setActive', { hostKey: h.hostKey }).then(() => { setSeries(null); setSeason(null); reload() }).catch((e) => setErr(e.message)) }}
                 style={{ cursor: h.active || h.revoked ? 'default' : 'pointer' }}
               >
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0 }} role={h.active || h.revoked ? undefined : 'button'}>
                   <div className='label'>
                     {h.libraryName || 'Library'}
                     {h.active && !h.revoked && (
