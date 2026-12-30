@@ -1165,9 +1165,9 @@ export default function App () {
   const [linkUp, setLinkUp] = useState(false)
 
   const retried = useRef(new Set())
-  // The film being reconnected (a number that moves on when it is closed or another
-  // starts) and where it last dropped, to notice one that never gets any further.
-  const reconnecting = useRef(0)
+  // The reconnect under way, or null (closing the film or starting another drops it), and
+  // where the film last stopped, to notice one that never gets any further.
+  const reconnecting = useRef(null)
   const dropped = useRef({ itemId: null, at: 0, times: 0 })
   // Its own set: a film may need the sound corrected and, later, the picture.
   const silenced = useRef(new Set())
@@ -1205,11 +1205,37 @@ export default function App () {
   // again has to ask for them again.
   const burnOf = (d) => (d?.burnSubtitleId ? { burnSubtitleId: d.burnSubtitleId } : {})
 
+  // Why the film stopped, and what to do about it.
+  const stopped = async (d, stalled = false) => {
+    if (!d?.itemId) return
+    const why = await call('stream.check', { itemId: d.itemId, code: d.code ?? null }).catch(() => null)
+    if (why?.kind === 'link') {
+      const last = dropped.current
+      const stuck = last.itemId === d.itemId && Math.abs((d.positionMs || 0) - last.at) < 15000
+      dropped.current = { itemId: d.itemId, at: d.positionMs || 0, times: stuck ? last.times + 1 : 1 }
+      // A library that answers every time and still never gets the film past this
+      // point is not a bad connection, so after three goes it is asked to convert.
+      if (!why.up || dropped.current.times <= 3) return reconnect(d)
+    } else if (stalled) return
+    if (retried.current.has(d.itemId)) {
+      return filmProblem(d, 'This phone cannot play this film, not even after your library converted it.')
+    }
+    retried.current.add(d.itemId)
+    call('shell.wait', { itemId: d.itemId, text: 'This phone cannot play this film as it is. Your library is converting it…' }).catch(() => {})
+    try {
+      const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedVideo: true, ...burnOf(d) })
+      if (retry?.needsRelayConsent) return filmProblem(d, 'This film has to be converted first, and you have not allowed this library to use the relay yet. Close the film and press play again to choose.')
+      if (retry?.mode !== 'transcode') return filmProblem(d, 'This phone cannot play this film, and your library cannot convert it.')
+      await call('shell.play', { again: true, itemId: d.itemId, url: retry.url, title: d.title || '', startMs: d.positionMs || 0 })
+    } catch (e) { filmProblem(d, e.message) }
+  }
+
   // THE CONNECTION DROPPED: get it back and go on at the same place. Nothing about the
   // phone was learned here, so the library is asked exactly what it was asked before.
   const reconnect = async (d) => {
-    const mine = ++reconnecting.current
+    const mine = reconnecting.current = {}
     const still = () => mine === reconnecting.current
+    const giveUp = (message) => { reconnecting.current = null; filmProblem(d, message) }
     call('shell.wait', { itemId: d.itemId, text: 'The connection dropped. Reconnecting…' }).catch(() => {})
     const until = Date.now() + RECONNECT_FOR_MS
     let last = 'could not reach the host'
@@ -1223,8 +1249,9 @@ export default function App () {
           new Promise((resolve, reject) => setTimeout(() => reject(new Error('host timed out')), 45000))
         ])
         if (!still()) return
-        if (s?.needsRelayConsent) return filmProblem(d, 'The connection came back over a relay, and you have not allowed this library to use it yet. Close the film and press play again to choose.')
+        if (s?.needsRelayConsent) return giveUp('The connection came back over a relay, and you have not allowed this library to use it yet. Close the film and press play again to choose.')
         await call('shell.play', { again: true, itemId: d.itemId, url: s.url, title: d.title || '', startMs: d.positionMs || 0 })
+        if (still()) reconnecting.current = null
         return
       } catch (e) {
         last = e.message
@@ -1234,7 +1261,7 @@ export default function App () {
       if (Date.now() > until) break
       await new Promise((resolve) => setTimeout(resolve, 2000))
     }
-    if (still()) filmProblem(d, last)
+    if (still()) giveUp(last)
   }
 
   // Which libraries are reaching us through a relay right now, and what each was told
@@ -1416,7 +1443,7 @@ export default function App () {
         call('setSettings', { autoplayNext: on }).catch(() => {})
       }),
       on('player:closed', async (d) => {
-        reconnecting.current++
+        reconnecting.current = null
         if (d?.itemId && d.positionMs > 0) await call('resume.set', { itemId: d.itemId, positionMs: d.positionMs }).catch(() => {})
         // Refetch the shelf people are LOOKING at. Nulling alone left You >
         // Continue on its skeleton forever when the player was opened from it,
@@ -1429,7 +1456,7 @@ export default function App () {
         if (!nav || nav.itemId !== d?.itemId) return
         const target = d.direction === 'prev' ? nav.prev : nav.next
         if (!target) return
-        reconnecting.current++
+        reconnecting.current = null
         // The episode being left keeps its place, same contract as closing.
         if (d.positionMs > 0) call('resume.set', { itemId: d.itemId, positionMs: d.positionMs }).catch(() => {})
         try {
@@ -1473,29 +1500,10 @@ export default function App () {
       }),
       // THE FILM STOPPED, and the first question is why. A lost connection and a film this
       // phone cannot decode arrive as the same event; the worklet knows which it was.
-      on('player:error', async (d) => {
-        if (!d?.itemId) return
-        const why = await call('stream.check', { itemId: d.itemId, code: d.code ?? null }).catch(() => null)
-        if (why?.kind === 'link') {
-          const last = dropped.current
-          const stuck = last.itemId === d.itemId && Math.abs((d.positionMs || 0) - last.at) < 15000
-          dropped.current = { itemId: d.itemId, at: d.positionMs || 0, times: stuck ? last.times + 1 : 1 }
-          // A library that answers every time and still never gets the film past this
-          // point is not a bad connection, so after three goes it is asked to convert.
-          if (!why.up || dropped.current.times <= 3) return reconnect(d)
-        }
-        if (retried.current.has(d.itemId)) {
-          return filmProblem(d, 'This phone cannot play this film, not even after your library converted it.')
-        }
-        retried.current.add(d.itemId)
-        call('shell.wait', { itemId: d.itemId, text: 'This phone cannot play this film as it is. Your library is converting it…' }).catch(() => {})
-        try {
-          const retry = await call('stream.url', { itemId: d.itemId, deviceRefusedVideo: true, ...burnOf(d) })
-          if (retry?.needsRelayConsent) return filmProblem(d, 'This film has to be converted first, and you have not allowed this library to use the relay yet. Close the film and press play again to choose.')
-          if (retry?.mode !== 'transcode') return filmProblem(d, 'This phone cannot play this film, and your library cannot convert it.')
-          await call('shell.play', { again: true, itemId: d.itemId, url: retry.url, title: d.title || '', startMs: d.positionMs || 0 })
-        } catch (e) { filmProblem(d, e.message) }
-      }),
+      // `stalled` is the shell saying the film has been waiting a while without an error.
+      // That is the connection or nothing: a film still being converted is only slow.
+      on('player:stalled', (d) => { if (!reconnecting.current) stopped(d, true) }),
+      on('player:error', (d) => stopped(d)),
       // "Try again" on the message over a film that stopped.
       on('player:retry', (d) => {
         if (!d?.itemId) return

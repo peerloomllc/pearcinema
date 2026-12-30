@@ -812,20 +812,32 @@ export default function App () {
     setScrub(null)
   }
 
-  // Try again, from the pop-up over a film that stopped.
-  const retryFilm = () => {
+  // Asks the UI to get this film going again from where it is.
+  const askAgain = (event: string) => {
     const p = playingRef.current
     if (!p) return
+    try { if (player.currentTime > 0) lastPos.current = player.currentTime } catch {}
     const sub = activeSubRef.current
-    setProblem(null); setWaiting(true)
     const payload = JSON.stringify({
       itemId: p.itemId,
       title: p.title,
       positionMs: Math.round(lastPos.current * 1000),
       burnSubtitleId: sub?.startsWith('burn:') ? sub.slice(5) : null
     })
-    feedWebView(`window.__pearEvent && window.__pearEvent('player:retry', ${payload})`)
+    feedWebView(`window.__pearEvent && window.__pearEvent('${event}', ${payload})`)
   }
+
+  // Try again, from the pop-up over a film that stopped.
+  const retryFilm = () => { setProblem(null); setWaiting(true); askAgain('player:retry') }
+
+  // A FILM THAT WAITS AND NEVER SAYS WHY. An iPhone's player gives up on a stream after a
+  // few failed pieces, reports nothing and does not start again when the library is back.
+  // The UI looks at the connection and leaves a film alone that is only slow.
+  useEffect(() => {
+    if (!waiting || !playing || problem) return
+    const t = setInterval(() => askAgain('player:stalled'), 15000)
+    return () => clearInterval(t)
+  }, [waiting, playing?.itemId, problem])
 
   // Opens the audio and subtitle list with what this film offers right now.
   const openTracks = async () => {
@@ -1446,7 +1458,7 @@ export default function App () {
             {/* With the controls up, the spinner takes the play button's own place. */}
             {waiting && (
               <View pointerEvents='none' style={styles.wait}>
-                {!controlsOn && <ActivityIndicator size={56} color='#e2a13d' accessibilityLabel='Loading' />}
+                {!controlsOn && <ActivityIndicator size={SPINNER} color='#e2a13d' accessibilityLabel='Loading' />}
                 {!!note && <Text style={styles.waitTxt}>{note}</Text>}
               </View>
             )}
@@ -1499,7 +1511,7 @@ export default function App () {
                     accessibilityRole='button' accessibilityLabel={waiting ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
                   >
                     {waiting
-                      ? <ActivityIndicator size={56} color='#e2a13d' />
+                      ? <ActivityIndicator size={SPINNER} color='#e2a13d' />
                       : <MaterialIcons name={isPlaying ? 'pause-circle-filled' : 'play-circle-filled'} size={64} color='#efe9df' />}
                   </Pressable>
                   <Pressable onPress={() => jumpBy(10)} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Forward 10 seconds'>
@@ -1735,6 +1747,9 @@ export default function App () {
     </View>
   )
 }
+
+// iOS knows two sizes by name and draws a number as the small one.
+const SPINNER = Platform.OS === 'ios' ? 'large' : 56
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: DARK_BG },

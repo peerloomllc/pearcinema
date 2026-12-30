@@ -1453,6 +1453,39 @@ test('CLOSING THE FILM ENDS THE RECONNECT', async (t) => {
   assert.equal(h.called('shell.problem').length, 0)
 })
 
+test('A FILM THAT HANGS WITHOUT AN ERROR is reconnected, and one that is only slow is left alone', async (t) => {
+  // An iPhone's player gives up on a stream after an outage and reports nothing
+  // (Simulator, 2026-12-30): the film stayed frozen after the library was back.
+  let why = { kind: 'film', up: true }
+  const h = await open({
+    'stream.check': () => why,
+    'stream.url': { url: 'http://127.0.0.1:1234/hls/metropolis.m3u8', mode: 'remux' }
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:stalled', { ...STOPPED, code: undefined })
+  await h.settle(120)
+  assert.equal(h.called('stream.url').length, 0, 'a film being converted is not restarted, and not called unplayable')
+
+  why = { kind: 'link', up: false }
+  h.push('player:stalled', { ...STOPPED, code: undefined })
+  await h.settle(120)
+  assert.equal(h.called('stream.url')[0].args.deviceRefusedVideo, undefined)
+  assert.equal(h.called('shell.play')[0].args.startMs, 754000)
+})
+
+test('A SECOND ALARM DOES NOT START A SECOND RECONNECT', async (t) => {
+  const h = await open({
+    'stream.check': { kind: 'link', up: false },
+    'stream.url': failing('could not reach the host')
+  })
+  t.after(() => h.dom.window.close())
+  h.push('player:stalled', STOPPED)
+  await h.settle(120)
+  h.push('player:stalled', STOPPED)
+  await h.settle(120)
+  assert.equal(h.called('shell.wait').length, 1)
+})
+
 test('A FILM THIS PHONE CANNOT PLAY IS STILL CONVERTED, and says why when that fails too', async (t) => {
   const h = await open({
     'stream.check': { kind: 'film', up: true },
@@ -1536,6 +1569,7 @@ test('EVERY PLAYER CONTROL HAS A NAME, and the time bar can be moved without a f
   }
   assert.match(shell, /accessibilityRole='adjustable'/)
   assert.match(shell, /onAccessibilityAction=/)
+  assert.match(shell, /setInterval\(\(\) => askAgain\('player:stalled'\), 15000\)/, 'and a film that waits without an error is looked at')
   assert.match(shell, /rolling && !reader\.current/, 'the controls do not hide while a screen reader is on')
   assert.match(shell, /!\(readerOn && controlsOn\) && \(\s*<Pressable\s*style=\{StyleSheet\.absoluteFill\}/, 'and the layer behind them is gone, or it takes the touches meant for the time bar')
 })
