@@ -331,8 +331,9 @@ export default function App () {
   // With TalkBack or VoiceOver on, the controls stay: somebody who reaches a button by
   // moving through the screen needs longer than the hide timer gives.
   const reader = useRef(false)
+  const [readerOn, setReaderOn] = useState(false)
   useEffect(() => {
-    const set = (on: boolean) => { reader.current = on; if (on) setControlsOn(true) }
+    const set = (on: boolean) => { reader.current = on; setReaderOn(on); if (on) setControlsOn(true) }
     AccessibilityInfo.isScreenReaderEnabled().then(set).catch(() => {})
     const sub = AccessibilityInfo.addEventListener('screenReaderChanged', set)
     return () => sub.remove()
@@ -1372,14 +1373,17 @@ export default function App () {
                 is forwarded by expo-video but ignored by its Android view, so
                 it only looked fixed on a device that never had the bug. A
                 plain RN Pressable layered on top depends on nothing native -
-                the video simply never receives a touch again. */}
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => (controlsOn ? setControlsOn(false) : poke())}
-              accessible={!controlsOn}
-              accessibilityRole='button'
-              accessibilityLabel='Show the controls'
-            />
+                the video simply never receives a touch again.
+                NOT THERE for a screen reader while the controls are up: TalkBack
+                lands on it instead of on the time bar in front of it. */}
+            {!(readerOn && controlsOn) && (
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => (controlsOn ? setControlsOn(false) : poke())}
+                accessibilityRole='button'
+                accessibilityLabel='Show the controls'
+              />
+            )}
             {/* THE SKINS - purely cosmetic dressings pinned to the PICTURE's
                 edges (Tim, 2026-08-15; PearTune's Winamp-toggle pattern).
                 The 35mm strips are drawn, not an asset: a dark band with a

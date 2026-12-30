@@ -1537,6 +1537,7 @@ test('EVERY PLAYER CONTROL HAS A NAME, and the time bar can be moved without a f
   assert.match(shell, /accessibilityRole='adjustable'/)
   assert.match(shell, /onAccessibilityAction=/)
   assert.match(shell, /rolling && !reader\.current/, 'the controls do not hide while a screen reader is on')
+  assert.match(shell, /!\(readerOn && controlsOn\) && \(\s*<Pressable\s*style=\{StyleSheet\.absoluteFill\}/, 'and the layer behind them is gone, or it takes the touches meant for the time bar')
 })
 
 /* ------------------------------------------------- libraries come and go -- */
