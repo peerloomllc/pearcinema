@@ -28,7 +28,7 @@
 # host is plain Node - a server, not a peer of the app - so there is no Bare payload
 # and no cross-arch prebuild dance.
 
-FROM node:20-bookworm-slim
+FROM node:24-bookworm-slim
 
 # Runtime libs the slim image lacks:
 #
