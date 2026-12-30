@@ -16,7 +16,7 @@ It is the video sibling of [PearTune](../peartune) and shares its proven host.
 
 ## What you need
 
-- A computer to keep the films on. Anything that runs Docker or Node 20 will do; an Intel
+- A computer to keep the films on. Anything that runs Docker or Node 24 will do; an Intel
   N100 mini PC is plenty, and that is what most of this was measured on.
 - The films themselves, in folders, or a Jellyfin or Emby server you already run.
 - A phone, a browser, or both.

@@ -42,9 +42,14 @@
     "sodium-universal": "^5.0.1",
     "z32": "^1.1.0"
   },
+  "//overrides": "Same native versions as @peerloom/host, which explains why.",
+  "overrides": {
+    "fs-native-extensions": "1.5.0",
+    "rocksdb-native": "3.17.4"
+  },
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.pearcinema.desktop",
@@ -141,8 +146,10 @@
       "maintainer": "PeerLoom LLC <peerloomllc@proton.me>",
       "synopsis": "Self-hosted films and TV, playable anywhere",
       "desktop": {
-        "Name": "PearCinema",
-        "StartupWMClass": "pearcinema"
+        "entry": {
+          "Name": "PearCinema",
+          "StartupWMClass": "pearcinema"
+        }
       },
       "extraResources": [
         {
