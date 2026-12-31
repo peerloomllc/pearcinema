@@ -88,6 +88,27 @@ test('THE VIEW: list, get, search and stats all answer the same narrower library
   assert.equal(view.visible({ id: 'blade' }), false)
 })
 
+test('search looks past the hidden matches, and counts go past one page', async (t) => {
+  const items = require('../host/items')
+  const film = (n, folder) => ({ id: folder + n, type: 'movie', title: 'Film ' + n, sortTitle: 'film ' + n, loc: at(FILMS, `${folder}/Film ${n}.mkv`) })
+  const rows = [
+    ...Array.from({ length: 300 }, (_, i) => film(i, 'grown')),
+    ...Array.from({ length: 700 }, (_, i) => film(1000 + i, 'kids'))
+  ]
+  const adapter = {
+    locationOf: (id) => rows.find((r) => r.id === id)?.loc ?? null,
+    list: async ({ type, limit, cursor, visible }) => items.page(type === 'movies' ? rows.filter(visible) : [], { limit, cursor }),
+    get: async () => null,
+    search: async ({ q, limit, visible = () => true }) => ({ items: items.searchItems(rows.filter(visible), q, limit) }),
+    stats: async () => ({})
+  }
+  const view = viewOf(adapter, { scope: 'full', paths: [at(FILMS, 'kids')] })
+  const found = (await view.search({ q: 'film', limit: 50 })).items
+  assert.equal(found.length, 50)
+  assert.ok(found.every((r) => r.id.startsWith('kids')))
+  assert.equal((await view.stats()).movies, 700)
+})
+
 test('locate() places a file under one of the roots, or nowhere', () => {
   const roots = [{ path: FILMS }, { path: TV }]
   assert.deepEqual(locate(path.join(FILMS, 'kids', 'Frozen (2013)', 'Frozen.mkv'), roots), at(FILMS, 'kids/Frozen (2013)/Frozen.mkv'))

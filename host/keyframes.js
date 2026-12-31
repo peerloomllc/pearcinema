@@ -307,9 +307,9 @@ function cueTimesFor (cuesBody, track, scaleNs) {
 // Where the Cues live, from the SeekHead index at the front of the Segment. Falls
 // back to walking the Segment's top-level children, which is correct but reads one
 // header per Cluster.
-async function findElements (src, segment, fileSize) {
+async function findElements (src, segment, fileSize, extra = []) {
   const found = { cues: null, tracks: null, info: null }
-  const wanted = new Map([[EL.CUES, 'cues'], [EL.TRACKS, 'tracks'], [EL.INFO, 'info']])
+  const wanted = new Map([[EL.CUES, 'cues'], [EL.TRACKS, 'tracks'], [EL.INFO, 'info'], ...extra])
 
   let pos = segment.dataStart
   const end = Math.min(fileSize, segment.dataStart + segment.size)
@@ -866,6 +866,16 @@ async function read (input, { ffprobe = 'ffprobe', headers = null } = {}) {
 function _clearCache () { cache.clear() }
 
 module.exports = {
+  // The Matroska reading that host/mkv-subtitles.js shares.
+  children,
+  childValue,
+  valueIn,
+  uintAt,
+  headerAt,
+  headerIn,
+  elementBody,
+  findElements,
+
   read,
   matroskaKeyframes,
   isoKeyframes,

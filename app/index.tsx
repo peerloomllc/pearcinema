@@ -29,7 +29,7 @@ import * as SystemUI from 'expo-system-ui'
 import * as Haptics from 'expo-haptics'
 import b4a from 'b4a'
 import { probe as probeDecoders, audioSelection, errorCode } from '../modules/decoder-probe'
-import { audioRows, findTrack } from '../shell/audio-tracks'
+import { audioRows, findTrack, serverSubtitles } from '../shell/audio-tracks'
 import * as CastRemote from '../modules/cast-remote'
 import * as SystemBars from '../modules/system-bars'
 import { excludeFromBackup } from '../modules/backup-exclusion'
@@ -1613,7 +1613,10 @@ export default function App () {
                   // numbered so the rows are at least tellable apart.
                   const totals: Record<string, number> = {}
                   const seen: Record<string, number> = {}
-                  for (const t of subTracks) {
+                  let own: any[] = []
+                  try { own = player.availableSubtitleTracks || [] } catch {}
+                  const listed = serverSubtitles(subTracks, own)
+                  for (const t of listed) {
                     const base = t.title || t.language || 'Subtitles'
                     totals[base] = (totals[base] || 0) + 1
                   }
@@ -1622,7 +1625,7 @@ export default function App () {
                     seen[base] = (seen[base] || 0) + 1
                     return totals[base] > 1 ? `${base} ${seen[base]}` : base
                   }
-                  return subTracks.map((t: any) => (
+                  return listed.map((t: any) => (
                     t.burnable ? (
                       // An image track the host can press into the picture. The
                       // choice restarts the film as a burned stream - the label
