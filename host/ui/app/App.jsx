@@ -94,13 +94,12 @@ const hashParts = () => String(location.hash || '').replace(/^#/, '').split('/')
 function RemotePanel ({ remotes, reload, onSource, source, embedded = false }) {
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
 
   const pair = async () => {
-    setBusy(true); setErr('')
+    setBusy(true)
     const r = await api('/api/remote/pair', { link: link.trim() })
     setBusy(false)
-    if (r?.error) return setErr(r.error)
+    if (r?.error) return notify('That did not pair', r.error)
     setLink('')
     await reload()
     if (r?.libraryId) onSource(r.libraryId)
@@ -161,7 +160,6 @@ function RemotePanel ({ remotes, reload, onSource, source, embedded = false }) {
             onInput={e => setLink(e.currentTarget.value)}
           />
         </div>
-        {err && <p class='error'>{err}</p>}
         <div class='actions'>
           <button onClick={pair} disabled={busy || !link.trim()}>{busy ? 'Pairing…' : 'Pair'}</button>
         </div>
@@ -585,8 +583,9 @@ function CastPanel () {
     setBusy(true)
     const r = await api('/api/cast/test', {})
     setBusy(false)
-    setTest(r?.error ? { bad: r.error } : { ok: r.targets })
-    if (!r?.error) loadTargets()
+    if (r?.error) return notify('Home Assistant did not answer', r.error)
+    setTest({ ok: r.targets })
+    loadTargets()
   }
 
   const rows = targets || []
@@ -666,7 +665,6 @@ function CastPanel () {
             />
           </div>
           {cfg.problem && <p class='error'>{cfg.problem}</p>}
-          {test?.bad && <p class='error'>{test.bad}</p>}
           {test?.ok !== undefined && (
             <p class='hint'>
               Connected. Home Assistant knows about {test.ok} media player{test.ok === 1 ? '' : 's'}.

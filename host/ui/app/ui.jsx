@@ -3,7 +3,7 @@
 // Split out so App, the wizard and the panels can all reach a <Modal> without
 // importing each other, which is how a cycle starts.
 
-import { useState, useEffect } from 'preact/hooks'
+import { useState, useEffect, useRef } from 'preact/hooks'
 import { Close } from './icons'
 
 /* ---- theme ---------------------------------------------------------------- */
@@ -78,6 +78,45 @@ export function applyThemePref (pref) {
   return resolved
 }
 
+/* ---- whatever opens over the page ------------------------------------------- */
+
+// ../DESIGN-RULES.md, rule 10. Esc and the browser's Back close the top one the way its own
+// Cancel does, the keyboard stays inside, and it goes back to where it was.
+const openNow = [] // the last one is on top
+
+window.addEventListener('keydown', e => {
+  const top = openNow[openNow.length - 1]
+  if (!top || (e.key !== 'Escape' && e.key !== 'Tab')) return
+  if (e.key === 'Escape') return top.close()
+  const all = [...top.box.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]')]
+  const at = all.indexOf(document.activeElement)
+  const leaves = e.shiftKey ? at <= 0 : at === all.length - 1 || at < 0
+  if (all.length && leaves) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus() }
+})
+window.addEventListener('popstate', () => openNow[openNow.length - 1]?.close())
+
+export function useOverPage (close, on = true) {
+  const me = useRef({ box: { current: null } }).current
+  me.close = close
+  useEffect(() => {
+    if (!on) return
+    const before = document.activeElement
+    openNow.push(me)
+    // Something for Back to take away. The entry stays when the window is closed another
+    // way, and the next window uses it again.
+    if (history.state?.spare) history.replaceState({ over: true }, '')
+    else history.pushState({ over: true }, '')
+    const box = me.box.current
+    if (!box.contains(before)) (box.querySelector('[autofocus]') || box).focus({ preventScroll: true })
+    return () => {
+      openNow.splice(openNow.indexOf(me), 1)
+      if (history.state?.over) history.replaceState({ spare: true }, '')
+      if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true })
+    }
+  }, [on])
+  return me.box
+}
+
 /* ---- confirm -------------------------------------------------------------- */
 
 // window.confirm on a control plane is both ugly and, in some browsers,
@@ -100,24 +139,19 @@ export function notify (title, message) {
 export function ConfirmHost () {
   const [c, setC] = useState(null)
   useEffect(() => { _pushConfirm = setC; return () => { _pushConfirm = null } }, [])
-  useEffect(() => {
-    if (!c) return
-    const h = e => { if (e.key === 'Escape') { c.resolve(false); setC(null) } }
-    document.addEventListener('keydown', h)
-    return () => document.removeEventListener('keydown', h)
-  }, [c])
-  if (!c) return null
   const close = v => { c.resolve(v); setC(null) }
+  const box = useOverPage(() => close(false), !!c)
+  if (!c) return null
   return (
     <div class='overlay' onMouseDown={e => { if (e.target === e.currentTarget) close(false) }}>
-      <div class='modal' role='alertdialog' aria-modal='true'>
-        <h3>{c.title}</h3>
-        {c.message && <p class='hint' style='white-space:pre-wrap'>{c.message}</p>}
+      <div ref={box} tabIndex={-1} class='modal' role='alertdialog' aria-modal='true' aria-labelledby='ask-title' aria-describedby='ask-text'>
+        <h3 id='ask-title'>{c.title}</h3>
+        {c.message && <p id='ask-text' class='hint' style='white-space:pre-wrap'>{c.message}</p>}
         {/* No `center` variant any more: every window centres its buttons, so
             the one-button case needs no class of its own. */}
         <div class='confirm-actions'>
-          {!c.info && <button class='ghost' onClick={() => close(false)}>{c.cancelLabel || 'Cancel'}</button>}
-          <button class={c.danger ? 'destructive' : ''} onClick={() => close(true)} autofocus>{c.confirmLabel || 'Confirm'}</button>
+          {!c.info && <button class='ghost' onClick={() => close(false)} autofocus={!!c.danger}>{c.cancelLabel || 'Cancel'}</button>}
+          <button class={c.danger ? 'destructive' : ''} onClick={() => close(true)} autofocus={!c.danger}>{c.confirmLabel || 'Confirm'}</button>
         </div>
       </div>
     </div>
@@ -127,14 +161,10 @@ export function ConfirmHost () {
 // `closeLabel` is for a window with STEPS in it: on a step, the corner button goes
 // back rather than out, and a screen reader should not be told otherwise.
 export function Modal ({ title, onClose, children, wide = false, closeLabel = 'Close' }) {
-  useEffect(() => {
-    const h = e => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', h)
-    return () => document.removeEventListener('keydown', h)
-  }, [onClose])
+  const box = useOverPage(onClose)
   return (
     <div class='overlay' onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div class='modal' role='dialog' aria-modal='true' aria-label={title} style={wide ? 'max-width:44rem' : ''}>
+      <div ref={box} tabIndex={-1} class='modal' role='dialog' aria-modal='true' aria-label={title} style={wide ? 'max-width:44rem' : ''}>
         <div class='modal-head'>
           <h3>{title}</h3>
           <button class='iconbtn' onClick={onClose} aria-label={closeLabel}><Close size={16} /></button>

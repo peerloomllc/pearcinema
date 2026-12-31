@@ -24,7 +24,7 @@
 
 import { useState, useEffect } from 'preact/hooks'
 import { api } from './api'
-import { Modal } from './ui'
+import { Modal, notify } from './ui'
 import { ArtIcon } from './icons'
 
 // `targetId` is the id THIS box knows the title by, which is not always the id on
@@ -37,7 +37,6 @@ export function FixMatchBody ({ item, targetId = null, onFixed, onDone }) {
   const [cands, setCands] = useState(null)
   const [matched, setMatched] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
 
   // A PICTURE BESIDE THE FILE ALWAYS WINS, and that used to be expressed by hiding
   // this dialog altogether - which also removed the only way to correct a wrong
@@ -47,10 +46,10 @@ export function FixMatchBody ({ item, targetId = null, onFixed, onDone }) {
   const diskArt = !!item.artId && !String(item.artId).startsWith('tmdb:')
 
   const search = async (query = null) => {
-    setBusy(true); setErr('')
+    setBusy(true)
     const r = await api('/api/metadata/search', { itemId: id, ...(query ? { q: query } : {}) })
     setBusy(false)
-    if (r?.error) return setErr(r.error)
+    if (r?.error) return notify('TMDB did not answer', r.error)
     setCands(r.candidates || [])
     setMatched(r.matched || null)
   }
@@ -70,7 +69,7 @@ export function FixMatchBody ({ item, targetId = null, onFixed, onDone }) {
     setBusy(true)
     const r = await api('/api/metadata/fix', { itemId: id, tmdbId: c.tmdbId, type: item.type })
     setBusy(false)
-    if (r?.error) return setErr(r.error)
+    if (r?.error) return notify('That was not saved', r.error)
     onFixed?.(patch(r?.item))
     onDone?.()
   }
@@ -106,7 +105,6 @@ export function FixMatchBody ({ item, targetId = null, onFixed, onDone }) {
         />
         <button class='ghost' disabled={busy || !q.trim()} onClick={() => search(q)}>Search</button>
       </div>
-      {err && <div class='banner bad'>{err}</div>}
       {busy && !cands && <p class='hint'>Asking TMDB…</p>}
       {cands && !cands.length && <p class='hint'>TMDB found nothing by that name.</p>}
       {/* PICKED BY EYE (Tim, 2026-08-14). The poster is the thing being chosen, so

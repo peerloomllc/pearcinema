@@ -1578,8 +1578,8 @@ test('EVERY PLAYER CONTROL HAS A NAME, and the time bar can be moved without a f
 
 const LINK = 'pear://pearcinema/pair?v=1&rv=abc&host=k2&name=The%20Loft'
 
-// The sheet being asked about. What's new takes its turn as soon as nothing else is open.
-const asking = (h) => [...h.doc.querySelectorAll('.sheet')].find((s) => !s.classList.contains('notes')) || null
+// The question on screen, a card in the middle.
+const asking = (h) => h.doc.querySelector('.popwrap .card')
 
 async function openLibraries (t, answers = {}) {
   const h = await open(answers)
@@ -1618,6 +1618,44 @@ test('REMOVING A LIBRARY ASKS FIRST, and says what goes with it', async (t) => {
   ios.click(ios.labelled('Remove The Cinema'))
   await ios.settle()
   assert.doesNotMatch(asking(ios).textContent, /downloaded/)
+})
+
+test('A QUESTION CLOSES WITH ESC, WITH BACK AND WITH A TAP BESIDE IT, and none of them does it', async (t) => {
+  const h = await openLibraries(t, { 'hosts.remove': { ok: true }, getSettings: { ...defaultAnswers().getSettings, whatsNewSeen: '99.0.0' } })
+  const bin = h.labelled('Remove The Cinema')
+  const ways = {
+    esc: () => h.win.dispatchEvent(new h.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    back: () => h.win.__pearBack(),
+    beside: () => h.click(h.doc.querySelector('.popwrap'))
+  }
+  for (const [name, close] of Object.entries(ways)) {
+    bin.focus()
+    h.click(bin)
+    await h.settle()
+    const card = asking(h)
+    assert.equal(card.getAttribute('role'), 'dialog')
+    assert.equal(h.doc.getElementById(card.getAttribute('aria-labelledby')).textContent, 'Remove The Cinema?')
+    assert.ok(card.contains(h.doc.activeElement), 'the keyboard is in the question')
+    assert.deepEqual([...card.querySelectorAll('.btnrow button')].map((b) => b.textContent.trim()), ['Cancel', 'Remove'])
+    close()
+    await h.settle()
+    assert.equal(asking(h), null, name + ' closes it')
+    assert.equal(h.doc.activeElement, bin, name + ' puts the keyboard back')
+  }
+  assert.equal(h.called('hosts.remove').length, 0)
+  assert.equal(h.called('shell.exit').length, 0, 'Back only closed the question')
+})
+
+test('TAB STAYS INSIDE A QUESTION', async (t) => {
+  const h = await openLibraries(t)
+  h.click(h.labelled('Remove The Cinema'))
+  await h.settle()
+  const [cancel, remove] = asking(h).querySelectorAll('.btnrow button')
+  const tab = (shiftKey) => h.win.dispatchEvent(new h.win.KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+  remove.focus(); tab(false)
+  assert.equal(h.doc.activeElement, cancel)
+  tab(true)
+  assert.equal(h.doc.activeElement, remove)
 })
 
 test('A TAPPED PAIRING LINK IS READY TO USE, with nothing to scan or paste', async (t) => {

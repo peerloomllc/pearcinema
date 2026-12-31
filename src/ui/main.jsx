@@ -13,4 +13,12 @@ applyThemePref(loadThemePref(), { persist: false })
 const safeBottom = Number(window.__pearSafeBottom)
 if (safeBottom > 0) document.documentElement.style.setProperty('--pear-safe-bottom', safeBottom + 'px')
 
+// Text at the phone's own size, up to 140%. The shell does it for Android with textZoom;
+// `--text-scale` is for what has to grow with the letters inside it.
+window.__pearText = (percent) => {
+  document.documentElement.style.setProperty('--text-scale', percent / 100)
+  if (window.webkit?.messageHandlers) document.body.style.webkitTextSizeAdjust = percent + '%'
+}
+window.__pearText(Number(window.__pearTextSize) || 100)
+
 render(<App />, document.getElementById('root'))

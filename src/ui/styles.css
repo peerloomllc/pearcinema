@@ -15,19 +15,22 @@
   --color-primary: #e6b24e; --color-primary-dark: #c8933a; --color-accent: #d17a4a;
   --color-error: #e0705f; --color-warn: #f2b544; --color-success: #8bb877;
   --color-text-primary: #f3ede1; --color-text-secondary: #c3b7a3;
-  --color-text-muted: #948a76; --color-text-on-primary: #1c1305;
+  --color-text-muted: #978d79; --color-text-on-primary: #1c1305;
   --color-surface-base: #17140f; --color-surface-card: #201c15;
   --color-surface-elevated: #2a251d; --color-surface-input: #221e17;
   --color-border: #39332a; --color-divider: #2d2820; --color-track: #4d4638;
+  /* The edge of a text field and of a switch that is off. */
+  --color-edge: #7a6f59;
 }
 :root[data-theme="light"] {
-  --color-primary: #9c6a12; --color-primary-dark: #7a5210; --color-accent: #a85631;
-  --color-error: #c1362b; --color-warn: #8a5a10; --color-success: #3f7d3a;
+  --color-primary: #8c5f10; --color-primary-dark: #7a5210; --color-accent: #a85631;
+  --color-error: #c1362b; --color-warn: #8a5a10; --color-success: #3a7335;
   --color-text-primary: #1c1710; --color-text-secondary: #4d4638;
-  --color-text-muted: #7d7360; --color-text-on-primary: #ffffff;
+  --color-text-muted: #706756; --color-text-on-primary: #ffffff;
   --color-surface-base: #faf6ee; --color-surface-card: #ffffff;
   --color-surface-elevated: #f0e9db; --color-surface-input: #f3ecdf;
   --color-border: #ddd2bf; --color-divider: #e9e0cf; --color-track: #c7bba3;
+  --color-edge: #96835b;
 }
 
 :root {
@@ -68,7 +71,7 @@ header { padding: .35rem 0 .3rem; text-align: center; }
 /* Library switcher in the header (2026-07-24, replaced the source-filter chip row). The centred title
    is a dropdown menu: switch which library you're viewing (blend / one library) and "Add a library".
    `position: relative` anchors the dropdown. */
-.libhead { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2.2rem; }
+.libhead { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; }
 .libhead h1 { margin: 0; }
 .libpick {
   display: inline-flex; align-items: center; gap: .35rem;
@@ -91,16 +94,16 @@ header { padding: .35rem 0 .3rem; text-align: center; }
 .libmenu button {
   display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left;
   background: none; border: 0; color: var(--color-text-primary); cursor: pointer;
-  padding: .6rem .7rem; border-radius: 9px; font-size: 1rem; line-height: 1.2;
+  padding: .6rem .7rem; border-radius: 9px; font-size: 1rem; line-height: 1.3;
 }
 .libmenu button:active { background: var(--color-surface-input); }
 .libmenu button.on { color: var(--color-primary); font-weight: 600; }
-.libmenu button.off { opacity: .5; }
+.libmenu button.off { color: var(--color-text-muted); }
 .libmenu-sep { height: 1px; background: var(--color-divider); margin: .35rem .3rem; }
 .libmenu-add { color: var(--color-text-secondary); }
 
 button {
-  font: inherit; font-weight: 500; padding: .7rem 1.2rem; border-radius: 10px;
+  font: inherit; font-weight: 500; padding: .7rem 1.2rem; border-radius: 10px; min-height: 44px;
   border: 1px solid var(--color-border); background: var(--color-surface-card);
   color: var(--color-text-primary); cursor: pointer;
   transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
@@ -113,7 +116,7 @@ button.primary {
 button:disabled { opacity: .4; }
 input {
   font-family: inherit; font-weight: 300; width: 100%; padding: .7rem; margin: .6rem 0;
-  border-radius: 10px; border: 1px solid var(--color-border);
+  border-radius: 10px; border: 1px solid var(--color-edge);
   background: var(--color-surface-input); color: var(--color-text-primary);
 }
 /* The bare red bar. Still used inside the QR scanner overlay, where a full card
@@ -201,9 +204,10 @@ ul.tracks li {
 }
 ul.tracks li.on { color: var(--color-primary); }
 ul.tracks li .meta { min-width: 0; flex: 1; }
-ul.tracks li .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Names wrap to a second line. */
+ul.tracks li .t { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 ul.tracks li .sub {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .15rem;
+  margin-top: .15rem;
 }
 ul.tracks li .dur { flex: none; font-variant-numeric: tabular-nums; }
 ul.tracks li .plays { flex: none; white-space: nowrap; }
@@ -400,7 +404,7 @@ ul.tracks.editing li.editrow { gap: .5rem; background: var(--color-surface-base)
    make the whole control appear to shift. */
 .switch {
   flex: none; position: relative; width: 3.1rem; height: 1.75rem; padding: 0;
-  border-radius: 9999px; border: 1px solid var(--color-border);
+  border-radius: 9999px; border: 1px solid var(--color-edge); min-height: 0;
   background: var(--color-surface-input);
   transition: background-color .18s ease, border-color .18s ease;
 }
@@ -415,11 +419,15 @@ ul.tracks.editing li.editrow { gap: .5rem; background: var(--color-surface-base)
   background: var(--color-text-on-primary);
   transform: translateY(-50%) translateX(1.3rem);
 }
+/* A finger gets 44px around a smaller mark. */
+.switch::before, .searchclear::before, .tileheart::before, .linkbtn::before { content: ''; position: absolute; }
+.switch::before { inset: -9px 0; }
+.searchclear::before { inset: -7px; }
+.tileheart::before { inset: -9px; }
+.linkbtn::before { inset: -14px -8px; }
+.linkbtn { position: relative; min-height: 0; }
 /* A finger lands before the state changes, so the press is where the feedback is. */
 .switch:active .knob { width: 1.45rem; }
-@media (prefers-reduced-motion: reduce) {
-  .switch, .switch .knob { transition: none; }
-}
 
 .scanner { position: relative; min-height: 100vh; background: #000; }
 .scanner video { width: 100%; height: 100vh; object-fit: cover; }
@@ -440,7 +448,7 @@ summary { cursor: pointer; padding: .5rem; }
 .searchbar input.search { margin: 0; padding-right: 2.4rem; }
 .searchclear {
   position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
-  width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 9999px;
+  width: 1.9rem; height: 1.9rem; min-height: 0; padding: 0; border-radius: 9999px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--color-surface-elevated); border: none;
   color: var(--color-text-secondary); -webkit-tap-highlight-color: transparent;
@@ -487,8 +495,8 @@ summary { cursor: pointer; padding: .5rem; }
   background: none; border: none; padding: 0; text-align: left; cursor: pointer; color: inherit;
 }
 .shelf-item .cover { width: 128px; height: 128px; }
-.shelf-t { margin-top: .4rem; font-size: .8rem; font-weight: 500; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shelf-a { font-size: .74rem; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-t { margin-top: .4rem; font-size: .8rem; font-weight: 500; color: var(--color-text-primary); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.shelf-a { font-size: .75rem; color: var(--color-text-secondary); }
 
 .grid {
   display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
@@ -499,17 +507,14 @@ summary { cursor: pointer; padding: .5rem; }
 /* the favorite heart floats over the cover corner; a scrim keeps it readable on any art */
 .tileheart {
   position: absolute; top: .45rem; right: .45rem; z-index: 2; line-height: 0;
-  display: inline-flex; padding: .32rem; border: 0; border-radius: 9999px; cursor: pointer;
+  display: inline-flex; padding: .32rem; min-height: 0; border: 0; border-radius: 9999px; cursor: pointer;
   background: rgba(0, 0, 0, .5); color: #fff;
 }
-.tileheart.on { color: var(--color-primary); }
+/* On a dark disc in both themes, so it is the light amber in both. */
+.tileheart.on { color: #e6b24e; }
 .tileheart:active { transform: scale(.85); }
 .grid.aslist .tileheart { top: 50%; transform: translateY(-50%); background: none; color: var(--color-text-muted); }
 .grid.aslist .tileheart.on { color: var(--color-primary); }
-.album .t {
-  margin-top: .45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.album .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A list is the SAME component at one column, turned on its side - not a second
    screen with its own bugs. */
@@ -648,7 +653,7 @@ button.icon.dens:disabled { opacity: .4; }
 }
 .dirtoggle {
   display: inline-flex; align-items: center; gap: .3rem;
-  padding: .25rem .6rem; border-radius: 9999px; font-size: .72rem; font-weight: 600;
+  padding: .25rem .8rem; border-radius: 9999px; font-size: .75rem; font-weight: 600;
   letter-spacing: 0; text-transform: none;
   background: var(--color-surface-input); border: 1px solid var(--color-border);
   color: var(--color-primary);
@@ -660,7 +665,7 @@ button.icon.dens:disabled { opacity: .4; }
    tabs). The exception is `.seg.scroll` below. */
 .seg {
   display: flex; background: var(--color-surface-input);
-  border: 1px solid var(--color-border); border-radius: 9999px; padding: 3px; gap: 2px;
+  border: 1px solid var(--color-border); border-radius: 9999px; padding: 1px; gap: 2px;
 }
 .seg button {
   flex: 1; white-space: nowrap; border: none; border-radius: 9999px;
@@ -683,7 +688,7 @@ button.icon.dens:disabled { opacity: .4; }
 /* Icon-first segmented control (the You tab): every option is an icon, and the ACTIVE
    one also shows its label and grows to fill. The rest collapse to their icon, so four
    options fit one row without the sideways scroll four full labels needed. */
-.seg.icons button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.seg.icons button { flex: 0 0 auto; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
 .seg.icons button.on { flex: 1 1 auto; }
 .seg.icons button svg { flex: none; }
 
@@ -726,7 +731,7 @@ button.icon.dens:disabled { opacity: .4; }
   color: var(--color-text-muted);
 }
 .navbar button.on { color: var(--color-primary); }
-.navbar button span { font-size: 11px; font-weight: 400; }
+.navbar button span { font-size: 12px; font-weight: 400; }
 .navbar button.on span { font-weight: 600; }
 /* The queue count, on the one surface that is always on screen. */
 .navbar .ic { position: relative; display: flex; }
@@ -735,7 +740,7 @@ button.icon.dens:disabled { opacity: .4; }
   min-width: 16px; height: 16px; padding: 0 4px;
   display: flex; align-items: center; justify-content: center;
   background: var(--color-primary); color: var(--color-text-on-primary);
-  border-radius: 9999px; font-size: 10px; font-weight: 700; line-height: 1;
+  border-radius: 9999px; font-size: 11px; font-weight: 700; line-height: 1;
 }
 /* Downloads running, on the You tab. A light rather than a count - progress
    lives in You, Downloads and this only says "look there". */
@@ -1147,8 +1152,8 @@ button.icon.mode.on { color: var(--color-primary); }
 button.danger { color: var(--color-error); border-color: var(--color-border); }
 /* Icon-only Remove on a library row: just the trash glyph in the error colour, no button chrome. */
 .rowremove {
-  flex: none; border: none; background: none; padding: .35rem;
-  color: var(--color-text-muted); display: inline-flex; align-items: center;
+  flex: none; border: none; background: none; padding: 0; width: 44px; margin: -.5rem 0;
+  color: var(--color-text-muted); display: inline-flex; align-items: center; justify-content: center;
 }
 .rowremove:active { color: var(--color-error); }
 /* Both per-library actions (rename, remove) pinned TOGETHER at the right edge. The row is
@@ -1290,8 +1295,9 @@ button.qbtn {
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-h) + 1rem); z-index: 65;
   background: var(--color-surface-elevated); color: var(--color-text-primary);
-  border: 1px solid var(--color-border); border-radius: 9999px;
-  padding: .6rem 1.1rem; font-size: .85rem; white-space: nowrap;
+  border: 1px solid var(--color-border); border-radius: 22px;
+  padding: .6rem 1.1rem; font-size: .85rem; text-align: center;
+  width: max-content; max-width: calc(100% - 2rem);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .4);
   animation: peartune-rise .22s cubic-bezier(.2, .8, .2, 1);
 }
@@ -1361,9 +1367,6 @@ button.shead .caret.open { transform: rotate(90deg); }
 }
 @keyframes pt-backdrop { from { background: rgba(0, 0, 0, 0); } to { background: rgba(0, 0, 0, .75); } }
 @keyframes pt-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .sheetwrap, .sheet { animation: none; }
-}
 .sheet h1 { font-size: 1.05rem; text-align: center; }
 /* Sheet titles are CENTERED, all of them - h1 always was, and the h3 the
    action/cast/revoke sheets use now matches (Tim, 2026-08-17). */
@@ -1433,7 +1436,7 @@ button.shead .caret.open { transform: rotate(90deg); }
 .ownerdevs li:first-child { border-top: 0; }
 .ownerdevs .who { flex: 1; min-width: 0; }
 .ownerdevs .name { display: flex; align-items: center; gap: .4rem; }
-.ownerdevs .name .badge { font-size: .62rem; text-transform: uppercase; letter-spacing: .04em; padding: .08rem .35rem; border-radius: 999px; background: var(--color-surface-input); color: var(--color-text-muted); }
+.ownerdevs .name .badge { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; padding: .08rem .35rem; border-radius: 999px; background: var(--color-surface-input); color: var(--color-text-muted); }
 
 /* --- identity (naming a device, claiming a user) -------------------------- */
 .namebox {
@@ -1468,9 +1471,9 @@ label.flabel { display: block; margin-top: .6rem; }
      text field, wrong here: it drew a rounded frame around the track. Undo it explicitly
      rather than narrowing the global rule, which every text input in the app depends on. */
   border: 0; padding: 0; border-radius: 0;
-  /* A comfortable touch target: the visible track is 6px but the input is 34px tall, so a
+  /* A comfortable touch target: the visible track is 6px but the input is 44px tall, so a
      thumb-sized finger does not have to be accurate to grab it. */
-  height: 34px; margin: 0; cursor: pointer;
+  height: 44px; margin: 0; cursor: pointer;
 }
 .stepslider input[type=range]::-webkit-slider-runnable-track {
   height: 6px; border-radius: 3px; background: var(--color-track);
@@ -1492,14 +1495,13 @@ label.flabel { display: block; margin-top: .6rem; }
    pointer-events off so it never steals a tap from the input above it. */
 /* The stops, so it is obvious this snaps rather than being continuous.
    POSITIONED, not nudged. This used to ride up with a -22px margin, which put the dots 3px
-   ABOVE the track's centre line: the input is 34px tall and the 6px track is centred in it, so
-   the centre is at 17px, and the old margin landed the 4px dots at 14px. Absolute positioning
+   ABOVE the track's centre line. Absolute positioning
    against the track centre is exact and survives any change to the dot size.
    The 7px inset is what aligns dot CENTRES with thumb centres: the thumb is 24px, so its centre
    travels between 12px and width-12px, and with space-between the first dot's left EDGE sits at
    the padding - so 12 minus the 5px dot radius. */
 .stepslider-ticks {
-  position: absolute; top: 17px; left: 0; right: 0; transform: translateY(-50%);
+  position: absolute; top: 22px; left: 0; right: 0; transform: translateY(-50%);
   display: flex; justify-content: space-between; align-items: center;
   padding: 0 7px; pointer-events: none;
 }
@@ -1552,12 +1554,12 @@ label.flabel { display: block; margin-top: .6rem; }
    a line of text - eight bordered boxes down a list read as the list's furniture rather
    than as its rows.
    THE TAP TARGET SURVIVES THE BOX GOING: the padding stays and is cancelled by an equal
-   negative margin, so the finger still gets ~40px while the row keeps its height. And the
+   negative margin, so the finger still gets 44px while the row keeps its height. And the
    centring is explicit rather than inherited - an inline SVG sits on the text baseline
    otherwise, which is what put these a pixel or two low inside their boxes. */
 .rowicon {
   background: none; border: none; border-radius: 8px;
-  padding: .55rem; margin: -.55rem 0;
+  padding: 0; width: 44px; margin: -.6rem 0;
   color: var(--color-text-muted);
   display: inline-flex; align-items: center; justify-content: center; line-height: 0;
   flex: 0 0 auto;
@@ -1592,7 +1594,7 @@ label.flabel { display: block; margin-top: .6rem; }
 .cover img { pointer-events: none; -webkit-user-drag: none; -webkit-touch-callout: none }
 .cover .blank { color: var(--color-text-muted); font-weight: 700; font-size: 1.3rem; text-transform: uppercase }
 .album .t { font-size: .82rem; line-height: 1.25; margin-top: .35rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
-.album .sub { font-size: .72rem; color: var(--color-text-muted) }
+.album .sub { font-size: .75rem; color: var(--color-text-muted) }
 
 .sgroup { margin: 1.1rem 0 }
 .sgroup h3 { font-size: .95rem; margin-bottom: .5rem }
@@ -1603,13 +1605,18 @@ label.flabel { display: block; margin-top: .6rem; }
 .btnrow { display: flex; gap: .6rem }
 .btnrow button { flex: 1 }
 
-.resumeover { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.55); z-index: 60 }
-.resumeover .card { width: min(85vw, 340px); display: flex; flex-direction: column; gap: .9rem }
-/* The pop-up for anything that failed: above every sheet, because one may be open under it. */
-.resumeover.problem { z-index: 70 }
-.problem .card { text-align: center }
-.problem .card h3, .problem .card p { margin: 0 }
-.problem .card p { line-height: 1.5 }
+/* A question or a failure: a card in the middle, over any sheet that is open under it. */
+.popwrap { position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgba(0,0,0,.6); z-index: 70 }
+.popwrap .card {
+  width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto; margin: 0; text-align: center;
+  display: flex; flex-direction: column; gap: .9rem;
+}
+.popwrap .card h3, .popwrap .card p { margin: 0 }
+.popwrap .card h3 { font-size: 1.05rem; font-weight: 600; color: var(--color-text-primary) }
+.popwrap .card p { line-height: 1.5; color: var(--color-text-secondary) }
+.popwrap .btnrow { margin: 0 }
+.popwrap .btnrow button { flex: 1 1 0; padding-left: .6rem; padding-right: .6rem }
+.popwrap .card:focus, .sheet:focus { outline: none }
 
 .about .wordmark { font-size: 1.7rem; font-weight: 750 }
 .about .wordmark span { color: var(--color-primary) }
@@ -1624,7 +1631,7 @@ label.flabel { display: block; margin-top: .6rem; }
 .dispbtn {
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--color-surface-input); border: 1px solid var(--color-border);
-  border-radius: 9999px; padding: .5rem .8rem; color: var(--color-text-muted);
+  border-radius: 9999px; padding: .5rem .9rem; color: var(--color-text-muted);
 }
 
 /* The bookmark is a REAL flex column in a list row, not a float over the
@@ -1632,8 +1639,10 @@ label.flabel { display: block; margin-top: .6rem; }
    touch the icon, at any screen width (Tim, 2026-08-15: padding was a
    guess; geometry is a guarantee). */
 .grid.aslist .tileheart {
-  position: static; transform: none; flex: none; margin-left: 1.1rem;
+  position: relative; top: auto; right: auto; transform: none; flex: none; margin: 0 .4rem 0 1.1rem;
 }
+/* Its room grows to the left here, so the row does not get wider than the screen. */
+.grid.aslist .tileheart::before { inset: -9px -4px -9px -14px; }
 
 /* Film posters are portrait; the donor's shelf squares were album art. */
 .shelf-item { width: 104px }
@@ -1650,7 +1659,7 @@ label.flabel { display: block; margin-top: .6rem; }
 
 /* The library menu (PearTune's shape verbatim, 2026-08-16): the header title is a
    dropdown - the blend, one library, or Add a library. Replaces the chip row. */
-.libhead { position: relative; display: flex; align-items: center; justify-content: center; min-height: 2.2rem; }
+.libhead { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; }
 .libhead h1 { margin: 0; }
 .libpick {
   display: inline-flex; align-items: center; gap: .35rem;
@@ -1673,11 +1682,11 @@ label.flabel { display: block; margin-top: .6rem; }
 .libmenu button {
   display: flex; align-items: center; gap: .5rem; width: 100%; text-align: left;
   background: none; border: 0; color: var(--color-text-primary); cursor: pointer;
-  padding: .6rem .7rem; border-radius: 9px; font-size: 1rem; line-height: 1.2;
+  padding: .6rem .7rem; border-radius: 9px; font-size: 1rem; line-height: 1.3;
 }
 .libmenu button:active { background: var(--color-surface-input); }
 .libmenu button.on { color: var(--color-primary); font-weight: 600; }
-.libmenu button.off { opacity: .5; }
+.libmenu button.off { color: var(--color-text-muted); }
 .libmenu-sep { height: 1px; background: var(--color-divider); margin: .35rem .3rem; }
 .libmenu-add { color: var(--color-text-secondary); }
 
@@ -1691,8 +1700,8 @@ label.flabel { display: block; margin-top: .6rem; }
 .castbar > svg { flex: none; color: var(--color-primary); }
 .castbar .meta { flex: 1; min-width: 0; }
 .castbar .meta .t {
-  font-weight: 600; font-size: .92rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-weight: 600; font-size: .92rem; line-height: 1.3;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
 /* Four controls and a title on a phone-width bar: the buttons group with their
  * own tighter gap so the film's name keeps room to be read, which is what tells
@@ -1711,7 +1720,7 @@ label.flabel { display: block; margin-top: .6rem; }
 .castprog i { display: block; height: 100%; background: var(--color-primary); }
 .castbar button {
   flex: none; display: flex; align-items: center; justify-content: center;
-  width: 2.3rem; height: 2.3rem; padding: 0; border-radius: 50%;
+  width: 44px; height: 44px; padding: 0; border-radius: 50%;
   background: none; border: none; color: inherit;
 }
 /* Locked while a converted stream is being minted again at the new point. */
@@ -1724,8 +1733,7 @@ label.flabel { display: block; margin-top: .6rem; }
  * Still pressable on purpose. A film may already be downloaded to this phone, and a
  * download does not need the library at all - so the tile says it is unreachable and
  * lets the player be the one to find out otherwise. */
-.album.unreachable { opacity: .42 }
-.album.unreachable .cover { filter: grayscale(1) }
+.album.unreachable .cover { filter: grayscale(1); opacity: .42 }
 
 
 /* ---- the page about one film ------------------------------------------------
@@ -1786,13 +1794,13 @@ label.flabel { display: block; margin-top: .6rem; }
  * what the page is for. Icon over a word, which is how a phone says an action
  * without spending a line on it. */
 .titlescreen .tacts {
-  display: flex; justify-content: center; gap: 1.4rem;
+  display: flex; justify-content: center; gap: 1rem .8rem;
   margin: 1.1rem 1rem 0; flex-wrap: wrap;
 }
 .titlescreen .tacts button {
   display: flex; flex-direction: column; align-items: center; gap: 0.35rem;
   background: none; border: none; padding: 0;
-  color: var(--color-text-dim); font-size: 0.72rem; max-width: 5rem; text-align: center;
+  color: var(--color-text-dim); font-size: 0.75rem; max-width: calc(5.5rem * var(--text-scale, 1)); text-align: center;
 }
 .titlescreen .tcirc {
   display: grid; place-items: center; width: 2.6rem; height: 2.6rem;
@@ -1849,4 +1857,9 @@ label.flabel { display: block; margin-top: .6rem; }
   .titlescreen .tacts { justify-content: flex-start; margin: 1.1rem 0 0; }
   .titlescreen .tsum { margin: 1.4rem 0 0; }
   .titlescreen .tspecs { margin: 1.4rem 0 0; }
+}
+
+/* The phone asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
