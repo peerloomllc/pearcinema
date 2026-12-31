@@ -43,4 +43,13 @@ function audioRows ({ tracks = [], formats = null, current = null } = {}) {
 // so it is found again by what it says about itself.
 const findTrack = (tracks, wanted) => (tracks || []).find((t) => same(t, wanted)) || null
 
-module.exports = { audioRows, findTrack }
+// The server's subtitle list without what the player lists itself. A film played as it is
+// brings its own text tracks, and the player shows those at once. It leaves out a track it
+// knows no language for, so nothing is dropped unless it lists at least as many.
+function serverSubtitles (listed, own) {
+  const inFilm = listed.filter((t) => !t.external)
+  if (!inFilm.length || (own || []).length < inFilm.length) return listed
+  return listed.filter((t) => t.external || t.burnable)
+}
+
+module.exports = { audioRows, findTrack, serverSubtitles }
