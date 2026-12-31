@@ -214,6 +214,7 @@ const Text = (props: TextProps) => <PlainText maxFontSizeMultiplier={MAX_TEXT} {
 
 export default function App () {
   const webref = useRef<WebView>(null)
+  const [webViewGen, setWebViewGen] = useState(0) // counting up mounts a new WebView
   const ipcRef = useRef<any>(null)
   const workletRef = useRef<Worklet | null>(null)
   const [uri, setUri] = useState<string | null>(null)
@@ -1357,7 +1358,19 @@ export default function App () {
       )}
       {uri && (
         <WebView
+          key={webViewGen}
           ref={webref}
+          // The phone can end the page's process while the app waits in the background, and
+          // without these the screen stays empty: iPhone, then Android. On iPhone reload()
+          // brings nothing back, so a new WebView gets the page again.
+          onContentProcessDidTerminate={() => {
+            console.warn('[webview] content process ended -> new WebView')
+            setWebViewGen((n) => n + 1)
+          }}
+          onRenderProcessGone={() => {
+            console.warn('[webview] render process gone -> reload')
+            webref.current?.reload()
+          }}
           source={{ uri }}
           originWhitelist={['*']}
           textZoom={textSize}
