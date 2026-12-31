@@ -1847,6 +1847,29 @@ test('the window stays up to show what the machine managed', async (t) => {
   assert.ok(rows[2].className.includes('bad'), 'and the level that did not keep up reads as the exception')
 })
 
+test('A WINDOW CLOSES WITH ESC AND WITH THE BROWSER\'S BACK, and the keyboard goes back', async (t) => {
+  const { doc, win } = await openHost(t, STATE, 'host')
+  const opener = [...doc.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pair a device')
+  const wait = (ms = 60) => new Promise(r => setTimeout(r, ms))
+  const ways = {
+    esc: () => win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    back: () => win.history.back()
+  }
+  for (const [name, close] of Object.entries(ways)) {
+    opener.focus()
+    opener.dispatchEvent(new win.Event('click', { bubbles: true }))
+    await wait()
+    const dialog = doc.querySelector(".modal[role='dialog']")
+    assert.ok(dialog, 'the window is open')
+    assert.equal(dialog.getAttribute('aria-modal'), 'true')
+    assert.ok(dialog.contains(doc.activeElement), 'the keyboard is in the window')
+    close()
+    await wait(120)
+    assert.equal(doc.querySelector(".modal[role='dialog']"), null, name + ' closes it')
+    assert.equal(doc.activeElement, opener, name + ' puts the keyboard back')
+  }
+})
+
 test('typing 16 never sets the cap to 1 on the way', async (t) => {
   // Saving per keystroke would put a cap of 1 in force for as long as it stood, and a
   // cap of 1 refuses conversions. Each change cancels the last timer.
