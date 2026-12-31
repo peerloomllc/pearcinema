@@ -38,8 +38,8 @@ function field (src, name) {
   return m ? m[1].trim() : null
 }
 
-test('THE SUBMISSION IS THE THREE FILES A PR CONTAINS, and no images', () => {
-  for (const f of ['umbrel-app.yml', 'docker-compose.yml', 'data/.gitkeep']) {
+test('THE SUBMISSION IS THE FOUR FILES A PR CONTAINS, and no images', () => {
+  for (const f of ['umbrel-app.yml', 'docker-compose.yml', 'exports.sh', 'data/.gitkeep']) {
     assert.ok(fs.existsSync(path.join(OFFICIAL, f)), `umbrel/official/${f} is missing`)
   }
   // "Do not commit screenshots, gallery assets, or icon assets for official App Store
@@ -89,6 +89,11 @@ test('EVERYTHING THAT IS NOT MEANT TO DIFFER, DOES NOT', () => {
   const image = (src) => (/^\s*image: (\S+)$/m.exec(src) || [])[1]
   assert.equal(image(officialCompose), image(communityCompose), 'the two listings must ship the same image')
   assert.match(image(officialCompose) || '', /@sha256:[0-9a-f]{64}$/, 'the image must be pinned by digest')
+
+  // The same rights and the same folders, with the same rule for which films are writable.
+  const setup = (src) => src.split('\n').filter((l) => /^\s*- \$\{|^\s*(- ALL|- DAC_OVERRIDE|cap_drop:|cap_add:)$/.test(l))
+  assert.deepEqual(setup(officialCompose), setup(communityCompose))
+  assert.equal(read(path.join(OFFICIAL, 'exports.sh')), read(path.join(COMMUNITY, 'exports.sh')))
 
   // And the same reason for no app_proxy, which is the thing a reviewer will ask about.
   for (const [name, src] of [['community', communityCompose], ['official', officialCompose]]) {

@@ -150,10 +150,8 @@ $SUDO test -s "$DATA/dashboard-password" && HAD_PASSWORD=1
 # empty library - which sends an operator hunting through the app instead of at the
 # mount.
 #
-# THE LIBRARY MOUNT IS WRITABLE since sidecar writing shipped (Tim's call,
-# 2026-08-15; it was `readonly` before that). The dashboard's explicit
-# save-to-library action creates .nfo and poster files beside the films; it only
-# ever creates, never overwrites, and nothing else in the host writes there.
+# THE LIBRARY MOUNT IS READ-ONLY, unless film information was looked up online. The same
+# rule as umbrel/exports.sh, which says why.
 #
 # network_mode host, and no app_proxy: measured twice on a real Umbrel, holepunching
 # does not survive Docker's bridge NAT, and app_proxy is itself a bridged container
@@ -182,12 +180,16 @@ if [ -e /dev/nvidiactl ]; then
   fi
 fi
 
+FILMS=",readonly"
+if $SUDO test -f "$DATA/tmdb/state.json" && ! $SUDO grep -qs '"kind": *"jellyfin"' "$DATA/source.json"; then FILMS=""; fi
+
 echo "== starting =="
 $SUDO docker run -d \
   --name pearcinema-host \
   --restart unless-stopped \
   --network host \
   --security-opt no-new-privileges:true \
+  --cap-drop ALL --cap-add DAC_OVERRIDE \
   $DRI \
   $GPUS \
   -e PEARCINEMA_HTTP_HOST=0.0.0.0 \
@@ -198,7 +200,7 @@ $SUDO docker run -d \
   -e "PEARCINEMA_FOLDERS=/library/Movies:/library/TV Shows" \
   ${PEARCINEMA_HLS_SLICE:+-e PEARCINEMA_HLS_SLICE="$PEARCINEMA_HLS_SLICE"} \
   -v "$DATA:/data" \
-  --mount "type=bind,source=$LIBRARY,target=/library,bind-propagation=rslave" \
+  --mount "type=bind,source=$LIBRARY,target=/library,bind-propagation=rslave$FILMS" \
   "$IMAGE"
 
 # A DEPLOY THAT DOES NOT SERVE THE PAGE HAS FAILED, and must say so rather than

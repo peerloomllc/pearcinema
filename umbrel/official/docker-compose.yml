@@ -22,6 +22,12 @@ services:
     network_mode: host
     security_opt:
       - no-new-privileges:true
+    # Every system right is dropped but one: the server runs as root and has to open a data
+    # folder and films that belong to somebody else.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
     environment:
       PEARCINEMA_HTTP_HOST: 0.0.0.0
       PEARCINEMA_HTTP_PORT: "8751"
@@ -43,13 +49,15 @@ services:
       # directory on a real Umbrel - verified on hardware for the sibling app
       # (1357 tracks in home/Downloads, 0 in the old path), so an install pointed
       # there lands on an empty library and looks broken.
-      - ${UMBREL_ROOT}/home/Downloads:/library
+      #
+      # Read-only, unless film information was looked up online: exports.sh decides.
+      - ${UMBREL_ROOT}/home/Downloads:/library:${APP_PEARCINEMA_FILMS-rw}
       # AN EXTERNAL DRIVE, because a film collection does not fit on the internal
       # one. A 3 TB USB disk is the ordinary case for this app rather than an edge
       # case, and rslave propagation is what makes a drive plugged in AFTER the
       # container started visible to it - without it the mount appears on the host
       # and the container sees an empty directory until it is restarted.
-      - ${UMBREL_ROOT}/external:/external:rslave
+      - ${UMBREL_ROOT}/external:/external:rslave,${APP_PEARCINEMA_FILMS-rw}
     devices:
       # Hardware video conversion. A phone that cannot decode a file is served a
       # converted stream, and doing that on the CPU costs roughly 11x more (measured

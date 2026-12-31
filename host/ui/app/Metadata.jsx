@@ -247,7 +247,7 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
             {written.error
               ? written.error
               : written.readOnly
-                ? 'Nothing could be written: the library is mounted read-only. On an Umbrel, update the app. Newer versions mount the library writable for exactly this.'
+                ? 'Nothing was saved, because PearCinema can only read the films right now. On an Umbrel, restart PearCinema once and save again. With Docker, start it without "readonly" for the films.'
                 : sentence(written)}
           </p>
         )}
@@ -367,7 +367,7 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
               {written.error
                 ? written.error
                 : written.readOnly
-                  ? 'Nothing could be written: the library is mounted read-only. On an Umbrel, update the app. Newer versions mount the library writable for exactly this.'
+                  ? 'Nothing was saved, because PearCinema can only read the films right now. On an Umbrel, restart PearCinema once and save again. With Docker, start it without "readonly" for the films.'
                   : sentence(written)}
             </p>
           )}

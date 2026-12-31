@@ -27,6 +27,12 @@ services:
     network_mode: host
     security_opt:
       - no-new-privileges:true
+    # Every system right is dropped but one: the server runs as root and has to open a data
+    # folder and films that belong to somebody else.
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
     environment:
       PEARCINEMA_HTTP_HOST: 0.0.0.0
       # 8751. THE SUITE'S PORT MAP, because a box running several of these at once
@@ -60,14 +66,10 @@ services:
       # usually NOT the internal disk. Films are hundreds of gigabytes; the measured
       # real library is 3 TB on a USB drive.
       #
-      # WRITABLE since sidecar writing shipped (Tim's call, 2026-08-15; these were
-      # `:ro` before that). The dashboard's explicit save-to-library action puts
-      # fetched metadata beside the films as standard .nfo and poster files, so it
-      # needs the mount to admit writes. The action itself only ever CREATES new
-      # files - never overwrites, never deletes (host/sidecars.js) - and nothing
-      # else in the host writes here at all: playback, scanning, remux and
-      # transcode all still treat the library as read-only.
-      - ${UMBREL_ROOT}/home/Downloads:/library
+      # READ-ONLY, unless film information was looked up online. "Save into the library" in
+      # the dashboard writes that beside the films and is the only thing that writes here.
+      # exports.sh decides at every start. Without it the mount is writable, as before.
+      - ${UMBREL_ROOT}/home/Downloads:/library:${APP_PEARCINEMA_FILMS-rw}
 
       # EXTERNAL DRIVES, and `rslave` is the load-bearing part.
       #
@@ -86,12 +88,7 @@ services:
       # already removed, leaving the app stuck in "updating" for good (peartune
       # DONE 2026-08-17). This listing has never been installed, so it would have
       # been the FIRST install that hit it. test/umbrel-compose.test.js guards it.
-      #
-      # Writable rather than `:ro` - PearTune's is read-only and PearCinema's cannot
-      # be, because the library that gets metadata saved beside it is usually the one
-      # on the external drive. Only the dashboard's explicit save action ever writes,
-      # and it only ever creates new files (host/sidecars.js).
-      - ${UMBREL_ROOT}/external:/external:rslave
+      - ${UMBREL_ROOT}/external:/external:rslave,${APP_PEARCINEMA_FILMS-rw}
 
     # THE VIDEO ENGINE, for hardware transcode (proposals/2026-08-13-hardware-
     # transcode.md). This is the compose edit PR #9 promised would be enough, and it

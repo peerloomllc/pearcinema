@@ -2,6 +2,19 @@
 
 Append-only, newest on top. Per Constitution §4.
 
+## 2026-12-30 - Umbrel: films read-only, unless film information was looked up online
+Tier: T1. Approved by Tim on 2026-12-30.
+
+The one thing that writes beside the films is "Save into the library". `umbrel/exports.sh`
+runs before every start and gives a writable mount only to a library in folders that has
+`data/tmdb/state.json`, so existing setups that use it keep working. Everybody else gets the
+films read-only at the next start. Without `exports.sh` the mount is writable, as before.
+`EXPORTS_APP_DATA_DIR` is the data folder itself, also when it was moved to another drive.
+
+The container keeps one capability, DAC_OVERRIDE: the server runs as root and the data
+folder and films belong to another account. Docker and Start9 setups choose their own mounts
+and are not changed.
+
 ## 2026-12-29 - Removing a library deletes its downloads
 Tier: T0. Approved by Tim on 2026-12-29.
 

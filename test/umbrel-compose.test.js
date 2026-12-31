@@ -19,7 +19,9 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
+const { execFileSync } = require('child_process')
 
 const DIR = path.join(__dirname, '..', 'umbrel')
 const compose = () => fs.readFileSync(path.join(DIR, 'docker-compose.yml'), 'utf8')
@@ -36,15 +38,40 @@ test('THE EXTERNAL DRIVE IS MOUNTED rslave, or a drive plugged in later is invis
   // The mount happens in the host's namespace and never propagates without it, and the
   // failure looks exactly like an empty library. An external drive is the NORMAL case
   // for video rather than an unusual one, which is why this is pinned rather than trusted.
-  assert.match(compose(), /- \$\{UMBREL_ROOT\}\/external:\/external:rslave$/m)
+  assert.match(compose(), /- \$\{UMBREL_ROOT\}\/external:\/external:rslave,/m)
 })
 
-test('the library mounts are writable, because saving metadata beside a film needs it', () => {
-  // Read-only was right until sidecar writing shipped (Tim's call, 2026-08-15). Only the
-  // dashboard's explicit save action writes, and it only ever creates new files.
+test('the films are read-only unless film information was looked up, decided at every start', (t) => {
   const text = compose()
-  assert.ok(!/\/external:ro\b|:\/external:ro,/.test(text), 'the external drive must not be read-only')
-  assert.match(text, /- \$\{UMBREL_ROOT\}\/home\/Downloads:\/library$/m, 'and neither is the internal one')
+  // Without a value from exports.sh the mounts stay as they were: writable.
+  assert.match(text, /- \$\{UMBREL_ROOT\}\/home\/Downloads:\/library:\$\{APP_PEARCINEMA_FILMS-rw\}$/m)
+  assert.match(text, /- \$\{UMBREL_ROOT\}\/external:\/external:rslave,\$\{APP_PEARCINEMA_FILMS-rw\}$/m)
+
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'pearcinema-umbrel-'))
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }))
+  // Umbrel sets both: the app's folder, and its data folder, which may be on another drive.
+  const films = (env = { EXPORTS_APP_DIR: app, EXPORTS_APP_DATA_DIR: path.join(app, 'data') }) => execFileSync('bash', ['-euo', 'pipefail', '-c', `. "${path.join(DIR, 'exports.sh')}"; printf %s "$APP_PEARCINEMA_FILMS"`], { env: { PATH: process.env.PATH, ...env } }).toString()
+
+  assert.equal(films(), 'ro', 'a new install')
+  fs.mkdirSync(path.join(app, 'data', 'tmdb'), { recursive: true })
+  assert.equal(films(), 'ro')
+  fs.writeFileSync(path.join(app, 'data', 'tmdb', 'state.json'), '{}')
+  assert.equal(films(), 'rw', 'the folders from the compose file, information looked up')
+  fs.writeFileSync(path.join(app, 'data', 'source.json'), JSON.stringify({ kind: 'folder', roots: ['/external/a'] }, null, 2))
+  assert.equal(films(), 'rw')
+  assert.equal(films({ EXPORTS_APP_DIR: '/nowhere', EXPORTS_APP_DATA_DIR: path.join(app, 'data') }), 'rw', 'an app whose data was moved to another drive')
+  assert.equal(films({ EXPORTS_APP_DIR: app }), 'rw', 'an Umbrel from before the second one')
+  fs.writeFileSync(path.join(app, 'data', 'source.json'), JSON.stringify({ kind: 'jellyfin' }, null, 2))
+  assert.equal(films(), 'ro', 'Jellyfin keeps its own information')
+})
+
+test('every system right is dropped but the one that opens an existing data folder', () => {
+  assert.match(compose(), /cap_drop:\n\s+- ALL\n\s+cap_add:\n\s+- DAC_OVERRIDE\n/)
+})
+
+test('the start rule travels to the store with the compose file', () => {
+  const sync = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'sync-umbrel-store.sh'), 'utf8')
+  assert.match(sync, /for f in .*exports\.sh/)
 })
 
 test('THE PASSWORD COMES FROM deterministicPassword, not from a token nobody substitutes', () => {

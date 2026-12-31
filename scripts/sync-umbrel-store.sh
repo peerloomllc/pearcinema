@@ -65,7 +65,7 @@ if [ -f "$DEST/umbrel-app.yml" ]; then
 fi
 
 mkdir -p "$DEST"
-for f in umbrel-app.yml docker-compose.yml icon.svg; do
+for f in umbrel-app.yml docker-compose.yml exports.sh icon.svg; do
   cp "$SRC/$f" "$DEST/$f"
 done
 
