@@ -15,8 +15,6 @@
 // BE SHOWN, with the reason. Somebody hunting for subtitles a file demonstrably
 // contains is worse served by silence than by "not yet, and here is why".
 
-const { spawn } = require('child_process')
-
 // What can be handed to a player as text. `mov_text` is MP4's own flavour and
 // `text` is Matroska's plain one; both convert to WebVTT without a decoder.
 const TEXT_SUBTITLE_CODECS = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'vtt', 'mov_text', 'text'])
@@ -66,54 +64,10 @@ function titleFor ({ title, language, forced, sdh } = {}) {
     .join(' ')
 }
 
-// ONE SUBTITLE TRACK, OUT OF THE FILE, AS WEBVTT.
-//
-// `index` counts within the file's SUBTITLE streams, which is what `-map 0:s:N`
-// takes - see probe.js, where it is recorded that way for this reason.
-//
-// Nothing is written to disk and nothing is decoded: a text subtitle track is
-// kilobytes of text, so this is a header read and a format conversion rather than
-// anything resembling a transcode. It is safe to run on a Pi-class box in a way the
-// video path deliberately is not.
-function extractSubtitle ({ ffmpeg = 'ffmpeg', input, index = 0, log = () => {} } = {}) {
-  if (!input) return null
-
-  const args = [
-    '-hide_banner', '-loglevel', 'error', '-nostdin',
-    '-i', input,
-    // The track, and ONLY the track. Without `-map` ffmpeg picks its own idea of the
-    // best stream of each kind and would try to write video into a WebVTT file.
-    '-map', `0:s:${Math.max(0, Number(index) || 0)}`,
-    '-c:s', 'webvtt',
-    '-f', 'webvtt',
-    'pipe:1'
-  ]
-
-  const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] })
-
-  let err = ''
-  proc.stderr.on('data', (d) => { if (err.length < 2000) err += d })
-  proc.on('error', (e) => log('subtitle:spawn-failed', { err: e?.message }))
-  proc.on('close', (code) => {
-    // A non-zero exit here is not fatal to anything - the caller gets a short or
-    // empty body and the player shows no cues - but it is the only explanation
-    // available when a track that was listed turns out not to arrive.
-    if (code) log('subtitle:extract-failed', { code, err: err.trim().slice(0, 300) })
-  })
-
-  // THE PROCESS DIES WITH ITS READER, the same rule the remux path follows. An
-  // ffmpeg that outlives its response is an orphan holding a file handle on the
-  // library drive, and a few of those is the whole box.
-  proc.stdout.on('close', () => { if (proc.exitCode === null) proc.kill('SIGKILL') })
-
-  return proc.stdout
-}
-
 module.exports = {
   TEXT_SUBTITLE_CODECS,
   IMAGE_SUBTITLE_CODECS,
   reasonFor,
   burnable,
-  titleFor,
-  extractSubtitle
+  titleFor
 }
