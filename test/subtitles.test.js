@@ -22,6 +22,8 @@ const fsp = require('fs/promises')
 const { execFile } = require('child_process')
 
 const subtitles = require('../host/subtitles')
+const { SubtitleStore } = require('../host/subtitle-store')
+const { subtitleOnly } = require('../host/mkv-subtitles')
 
 // EVERY ffmpeg HERE IS BOUNDED, and that is not defensive programming - it is the
 // difference between a release that fails and a release that never returns.
@@ -160,7 +162,7 @@ test('A TEXT TRACK COMES OUT OF A REAL FILE AS WEBVTT', async (t) => {
   if (!await haveFfmpeg()) return t.skip('no ffmpeg on this machine')
 
   const { file } = await clip(t)
-  const out = await collect(subtitles.extractSubtitle({ input: file, index: 0 }))
+  const out = await collect(new SubtitleStore().open({ input: file, index: 0 }))
 
   // A <track> element accepts WebVTT and nothing else, so the header is the whole
   // point - and the timestamps must have become dots, not commas.
@@ -181,12 +183,121 @@ test('THE INDEX PICKS THE TRACK, and it counts within the subtitles rather than 
   // the wrong language - or fail outright.
   const { file } = await clip(t)
 
-  const first = await collect(subtitles.extractSubtitle({ input: file, index: 0 }))
-  const second = await collect(subtitles.extractSubtitle({ input: file, index: 1 }))
+  const first = await collect(new SubtitleStore().open({ input: file, index: 0 }))
+  const second = await collect(new SubtitleStore().open({ input: file, index: 1 }))
 
   assert.match(first, /Hello there/)
   assert.match(second, /Bonjour/)
   assert.doesNotMatch(second, /Hello there/)
+})
+
+const whole = async (file, index) => (await run('ffmpeg', ['-loglevel', 'error', '-i', file, '-map', `0:s:${index}`, '-f', 'webvtt', '-'])).stdout
+
+test('a film with a full index gives the same text without being read', async (t) => {
+  if (!await haveFfmpeg()) return t.skip('no ffmpeg on this machine')
+
+  const { dir, file } = await clip(t)
+  for (const index of [0, 1]) {
+    const only = await subtitleOnly(file, index)
+    assert.equal(only.lines, 2)
+    assert.ok(only.file.length < 4096, 'the lines and nothing else')
+    assert.equal(await collect(new SubtitleStore().open({ input: file, index })), await whole(file, index))
+  }
+  assert.equal(await subtitleOnly(file, 2), null, 'no such track')
+
+  // A film whose picture starts late: the times count from the picture.
+  const late = path.join(dir, 'late.mkv')
+  await run('ffmpeg', ['-loglevel', 'error', '-i', file, '-map', '0', '-c', 'copy', '-output_ts_offset', '7', late])
+  assert.ok(await subtitleOnly(late, 0))
+  assert.equal(await collect(new SubtitleStore().open({ input: late, index: 0 })), await whole(late, 0))
+})
+
+test('a film whose index cannot be trusted is read as a whole', async (t) => {
+  if (!await haveFfmpeg()) return t.skip('no ffmpeg on this machine')
+
+  const { dir, file } = await clip(t)
+  const bytes = await fsp.readFile(file)
+  const change = async (name, from, to) => {
+    const copy = Buffer.from(bytes)
+    for (let at = copy.indexOf(from), n = 0; n < 2; at = copy.indexOf(from), n++) {
+      assert.ok(at > 0, name)
+      to.copy(copy, at)
+    }
+    const out = path.join(dir, name)
+    await fsp.writeFile(out, copy)
+    return out
+  }
+  // Written by another program, and a film without the index.
+  const other = await change('other.mkv', Buffer.from('Lavf'), Buffer.from('Xxxx'))
+  const none = await change('none.mkv', Buffer.from('1C53BB6B', 'hex'), Buffer.from('1C53BB6C', 'hex'))
+  const mp4 = path.join(dir, 'film.mp4')
+  await run('ffmpeg', ['-loglevel', 'error', '-i', file, '-map', '0', '-c', 'copy', '-c:s', 'mov_text', mp4])
+
+  for (const f of [other, none, mp4]) {
+    assert.equal(await subtitleOnly(f, 0), null, path.basename(f))
+    assert.match(await collect(new SubtitleStore().open({ input: f, index: 0 })), /Hello there[\s\S]*Second line/)
+  }
+})
+
+test('a track is read once and kept, within a limit, and a changed film is read again', async (t) => {
+  if (!await haveFfmpeg()) return t.skip('no ffmpeg on this machine')
+
+  const { dir, file } = await clip(t)
+  const kept = path.join(dir, 'kept')
+  const reads = []
+  const store = new SubtitleStore({ dir: kept, log: (m) => { if (m === 'subtitle:read') reads.push(m) } })
+  const get = (index) => collect(store.open({ input: file, index }))
+
+  const [a, b] = await Promise.all([get(0), get(0)])
+  assert.equal(a, b)
+  assert.equal(await get(0), a)
+  assert.equal(reads.length, 1, 'asked three times, read once')
+
+  const later = new Date(Date.now() + 60_000)
+  await fsp.utimes(file, later, later)
+  assert.equal(await get(0), a)
+  assert.equal(reads.length, 2)
+
+  // Room for one track only: the one used last stays.
+  store.maxKept = a.length + 10
+  const french = await get(1)
+  assert.deepEqual(await fsp.readdir(kept).then((n) => n.length), 1)
+  assert.equal(await get(1), french)
+  assert.equal(reads.length, 3)
+})
+
+test('two films are read at a time, and a reader that leaves stops the work', async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'pearcinema-subs-'))
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }))
+  const slow = path.join(dir, 'ffmpeg')
+  await fsp.writeFile(slow, `#!/bin/sh\necho start >> ${dir}/log\nexec sleep 20\n`, { mode: 0o755 })
+
+  const store = new SubtitleStore({ ffmpeg: slow, dir })
+  const started = async (n) => {
+    for (let i = 0; i < 100; i++) {
+      const log = await fsp.readFile(path.join(dir, 'log'), 'utf8').catch(() => '')
+      if (log.split('\n').length - 1 >= n) return log.split('\n').length - 1
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    return -1
+  }
+  const open = ['a', 'b', 'c'].map((name) => store.open({ input: path.join(dir, name) }))
+  const twin = store.open({ input: path.join(dir, 'a') })
+  assert.equal(await started(2), 2)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(await started(1), 2, 'the third waits')
+
+  open[0].destroy()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(await started(1), 2, 'somebody else still wants the first')
+  twin.destroy()
+  assert.equal(await started(3), 3, 'its place is free now')
+  open[1].destroy()
+  open[2].destroy()
+  for (let i = 0; i < 100 && store.reading; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(store.reading, 0)
+  assert.equal(store.jobs.size, 0)
+  assert.deepEqual((await fsp.readdir(dir)).filter((n) => n.endsWith('.vtt')), [], 'half a read is not kept')
 })
 
 test('probe reports the tracks with enough to name them', async (t) => {

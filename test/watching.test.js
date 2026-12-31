@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { errorKind } = require('../src/playback-trouble')
-const { audioRows, findTrack } = require('../shell/audio-tracks')
+const { audioRows, findTrack, serverSubtitles } = require('../shell/audio-tracks')
 
 test('media3 says which it was: 2xxx is the connection, 3xxx and up is the film', () => {
   assert.equal(errorKind({ code: 2001, up: true }), 'link')
@@ -69,4 +69,15 @@ test('WHAT THE PERSON READS IS A SENTENCE, whatever the program said', async () 
   for (const m of ['unknown method: x.y', "TypeError: Cannot read properties of undefined (reading 'id')", 'c.foo is not a function', 'EACCES: permission denied, open /data/x', 'roku 500', '', null]) {
     assert.equal(plainProblem(m), 'Something went wrong. Try again in a moment.', String(m))
   }
+})
+
+test('a text track the player lists itself is not listed twice', () => {
+  const text = { id: 'a', external: false }
+  const other = { id: 'b', external: false }
+  const file = { id: 'c', external: true }
+  const picture = { id: 'd', external: false, burnable: true }
+  assert.deepEqual(serverSubtitles([text, file], [{ id: '3' }]), [file])
+  assert.deepEqual(serverSubtitles([text, file], []), [text, file], 'a converted film: the player lists none')
+  assert.deepEqual(serverSubtitles([text, other, file], [{ id: '3' }]), [text, other, file], 'the player left one out')
+  assert.deepEqual(serverSubtitles([text, picture], [{ id: '3' }, { id: '4' }]), [picture])
 })

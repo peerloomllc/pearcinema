@@ -29,6 +29,7 @@ const items = require('../items')
 const names = require('../names')
 const nfo = require('../nfo')
 const subtitles = require('../subtitles')
+const { SubtitleStore } = require('../subtitle-store')
 const { walkVideos, probeAll, SKIP_DIRS, DEFAULT_MIN_LENGTH_SEC, tooShort } = require('../probe')
 const visibility = require('../visibility')
 
@@ -195,10 +196,9 @@ class FolderAdapter {
     this.ids = ids
     this.log = log
     this.ffprobe = ffprobe
-    // Only ever used to lift ONE TEXT SUBTITLE TRACK out of a file. The video path
-    // has its own ffmpeg, in the remuxer, with a concurrency cap that matters there
-    // and would be meaningless here.
-    this.ffmpeg = ffmpeg
+    // Text subtitle tracks inside the films. The video path has its own ffmpeg, in the
+    // remuxer.
+    this.subtitleStore = new SubtitleStore({ dir: dataDir ? path.join(dataDir, 'subtitles') : null, ffmpeg, log })
 
     this.scannedAt = null
     this.scanError = null
@@ -1201,8 +1201,9 @@ class FolderAdapter {
   // could be discarded before anything had judged it: on a library this size, whether
   // the film called "Christmas" appeared at all depended on where it happened to sit
   // in a Map.
-  async search ({ q = '', limit = 50 } = {}) {
-    return { items: items.searchItems(this._byId.values(), q, limit) }
+  async search ({ q = '', limit = 50, visible = null } = {}) {
+    const rows = [...this._byId.values()]
+    return { items: items.searchItems(visible ? rows.filter(visible) : rows, q, limit) }
   }
 
   // --- artwork and subtitles --------------------------------------------------
@@ -1409,20 +1410,12 @@ class FolderAdapter {
     // list the client was given - see _verdict.
     if (!this._verdict(track).playable) return null
 
-    // INSIDE THE FILE. One ffmpeg, reading a text track out and converting it to
-    // WebVTT - kilobytes of text, no decoding, nothing written to disk. The video
-    // path's concurrency limit deliberately does not apply: this is a header read,
-    // not a transcode.
+    // INSIDE THE FILE. Read out once as WebVTT and kept in the data folder.
     const embedded = this._subTracks.get(String(subtitleId))
     if (embedded) {
       const input = this._resolveIn(this._paths, itemId, 'subtitle-source')
       if (!input || input !== path.resolve(embedded.file)) return null
-      return subtitles.extractSubtitle({
-        ffmpeg: this.ffmpeg,
-        input,
-        index: embedded.index,
-        log: this.log
-      })
+      return this.subtitleStore.open({ input, index: embedded.index })
     }
 
     const file = this._resolveIn(this._subPaths, subtitleId, 'subtitle')
