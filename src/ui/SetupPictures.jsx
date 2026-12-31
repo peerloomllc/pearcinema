@@ -15,7 +15,7 @@ const TRACK = 'var(--color-track)'
 const OK = 'var(--color-success)'
 const INK = 'var(--color-text-primary)'
 
-const label = { fill: T2, fontSize: 11, fontFamily: 'inherit' }
+const label = { fill: T2, fontSize: 12, fontFamily: 'inherit' }
 
 // A small film frame that travels from the computer to the phone.
 function Frame ({ className, color }) {
@@ -108,13 +108,13 @@ export function ScanCode () {
       <rect x='28' y='26' width='168' height='112' rx='8' style={{ fill: ELEV, stroke: T2 }} stroke-width='2' />
       <rect x='96' y='138' width='32' height='14' style={{ fill: BORDER }} />
       <rect x='76' y='152' width='72' height='5' rx='2.5' style={{ fill: BORDER }} />
-      <text x='40' y='46' style={{ ...label, fontSize: 10 }}>PearCinema dashboard</text>
+      <text x='40' y='46' style={label}>PearCinema dashboard</text>
       <rect x='40' y='54' width='70' height='70' rx='4' style={{ fill: INK }} />
       {[[46, 60], [86, 60], [46, 100]].map(([x, y]) => <rect key={x + '-' + y} x={x} y={y} width='18' height='18' style={{ fill: BASE }} />)}
       {dots.map(([x, y, w, h]) => <rect key={x + '-' + y} x={x} y={y} width={w} height={h} style={{ fill: BASE }} />)}
       <circle cx='152' cy='88' r='12' fill='none' style={{ stroke: BORDER }} stroke-width='3' />
       <circle className='pic-timer' cx='152' cy='88' r='12' fill='none' style={{ stroke: P }} stroke-width='3' stroke-dasharray='75' transform='rotate(-90 152 88)' />
-      <text x='152' y='118' text-anchor='middle' style={{ ...label, fontSize: 10 }}>5 min</text>
+      <text x='152' y='118' text-anchor='middle' style={label}>5 min</text>
       <g className='pic-hold'>
         <rect x='226' y='44' width='72' height='128' rx='12' style={{ fill: BASE, stroke: P }} stroke-width='2' />
         <rect x='250' y='50' width='24' height='4' rx='2' style={{ fill: P }} opacity='.5' />

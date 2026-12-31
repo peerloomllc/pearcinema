@@ -91,14 +91,13 @@ const picked = (r) => ({ path: r.path, type: r.type || 'auto' })
 function FolderPicker ({ onPick, onClose }) {
   const [at, setAt] = useState('/')
   const [data, setData] = useState(null)
-  const [err, setErr] = useState('')
   const [busy, setBusy] = useState(true)
 
   const go = async (path) => {
-    setBusy(true); setErr('')
+    setBusy(true)
     const res = await api('/api/source/folders?path=' + encodeURIComponent(path))
     setBusy(false)
-    if (res.error) return setErr(res.error)
+    if (res.error) return notify('That folder did not open', res.error)
     setData(res); setAt(res.path)
   }
 
@@ -159,7 +158,6 @@ function FolderPicker ({ onPick, onClose }) {
         </div>
       </div>
 
-      {err && <div class='banner bad' style='margin-top:.7rem'>{err}</div>}
 
       {/* A FOLDER WITH NO FILMS IN IT CANNOT BE CHOSEN (Tim, 2026-08-19). The host
           already answers this question for every folder it lists - it is what puts the
@@ -536,21 +534,15 @@ export default function SourcePanel ({ state, reload, editor = false, wizard = f
       )}
 
       {picking && !editor && (
-        <div class='overlay' onMouseDown={e => { if (e.target === e.currentTarget) setPicking(false) }}>
-          <div class='modal'>
-            <div class='modal-head'>
-              <h3>Pick a folder</h3>
-              <button class='iconbtn' onClick={() => setPicking(false)} aria-label='Close'><Close size={15} /></button>
-            </div>
-            <FolderPicker
-              // A folder picked by hand starts at "work it out", where its own name
-              // may still settle it. addRoots leaves an already-listed folder alone,
-              // so re-picking one cannot wipe a type the operator chose.
-              onPick={(p) => addRoots([p])}
-              onClose={() => setPicking(false)}
-            />
-          </div>
-        </div>
+        <Modal title='Pick a folder' onClose={() => setPicking(false)}>
+          <FolderPicker
+            // A folder picked by hand starts at "work it out", where its own name
+            // may still settle it. addRoots leaves an already-listed folder alone,
+            // so re-picking one cannot wipe a type the operator chose.
+            onPick={(p) => addRoots([p])}
+            onClose={() => setPicking(false)}
+          />
+        </Modal>
       )}
     </>
   )

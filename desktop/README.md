@@ -43,6 +43,9 @@ npm run build:mac        # .dmg, driven remotely on the mac-mini
 
 ## Always-on (Linux and macOS)
 
+On a Mac and on Windows the first start of a new installation turns on "Start at login".
+After that only the tick in the tray menu or the system's own settings change it.
+
 The tray app is a login item, so the library goes offline at logout. For a real
 always-on host:
 

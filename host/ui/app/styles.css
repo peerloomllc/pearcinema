@@ -26,6 +26,8 @@
   --card-2: #201a13;
   --line: #322a20;
   --line-strong: #43392c;
+  /* The edge of a field. */
+  --edge: #7a6f59;
   --fg: #f3ede1;
   --muted: #a2947d;
   --accent: #e6b24e;
@@ -33,6 +35,7 @@
   --good: #8bb877;
   --warn: #f2b544;
   --danger: #e0705f;
+  --danger-fg: #1c1305;
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 10px 40px rgba(0, 0, 0, .45);
   --radius: 14px;
 }
@@ -40,18 +43,20 @@
 [data-theme='light'] {
   --bg: #faf6ee;
   --bg-2: #f3ecdf;
-  --bg-accent: radial-gradient(1200px 600px at 50% -12%, rgba(156, 106, 18, .12) 0%, transparent 60%);
+  --bg-accent: radial-gradient(1200px 600px at 50% -12%, rgba(140, 95, 16, .12) 0%, transparent 60%);
   --card: #ffffff;
   --card-2: #f3ecdf;
   --line: #ddd2bf;
   --line-strong: #ccbfa6;
+  --edge: #96835b;
   --fg: #1c1710;
   --muted: #6b6252;
-  --accent: #9c6a12;
+  --accent: #8c5f10;
   --accent-fg: #ffffff;
-  --good: #3f7d3a;
+  --good: #3a7335;
   --warn: #8a5a10;
   --danger: #c1362b;
+  --danger-fg: #ffffff;
   --shadow: 0 1px 2px rgba(27, 26, 22, .08), 0 10px 30px rgba(38, 36, 31, .08);
 }
 
@@ -116,7 +121,7 @@ body {
   margin: 0;
   background: transparent;
   color: var(--fg);
-  font: 15px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: .9375rem/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -151,7 +156,7 @@ a { color: var(--accent) }
 
 .brand {
   font-weight: 650; letter-spacing: -.01em; font-size: 1.05rem; white-space: nowrap;
-  background: none; border: none; color: inherit; padding: 0; cursor: pointer;
+  background: none; border: none; color: inherit; padding: 0; min-height: 28px; cursor: pointer;
 }
 /* The name is ONE word. The row's `gap` sits between the mark and the wordmark and
  * nowhere else - a gap falls between text nodes as readily as between boxes, which is
@@ -205,7 +210,7 @@ a { color: var(--accent) }
  * pill floating in the middle of a wide header looked like an afterthought. */
 .searchbox {
   display: flex; align-items: center; gap: .5rem;
-  background: var(--card); border: 1px solid var(--line);
+  background: var(--card); border: 1px solid var(--edge);
   border-radius: 999px; padding: .3rem .9rem;
   width: 100%; max-width: 30rem;
 }
@@ -261,11 +266,11 @@ button {
 button:disabled { opacity: .5; cursor: default }
 button.ghost { background: transparent; border-color: var(--line); color: var(--fg) }
 button.ghost:hover:not(:disabled) { background: var(--card-2) }
-button.destructive { background: var(--danger); color: #fff }
+button.destructive { background: var(--danger); color: var(--danger-fg) }
 button.small { padding: .25rem .6rem; font-size: .85rem }
 button.iconbtn {
   background: transparent; border: none; color: var(--muted);
-  padding: .25rem .4rem; line-height: 1;
+  padding: .25rem .4rem; line-height: 1; min-width: 28px; min-height: 28px;
 }
 button.iconbtn:hover { color: var(--fg) }
 /* A destructive icon says so on approach rather than only in its tooltip -
@@ -296,7 +301,7 @@ button.iconbtn:disabled { opacity: .45 }
 
 input[type=text], input[type=password], input[type=number], select {
   font: inherit; color: var(--fg); background: var(--bg-2);
-  border: 1px solid var(--line); border-radius: 9px; padding: .45rem .6rem;
+  border: 1px solid var(--edge); border-radius: 9px; padding: .45rem .6rem;
 }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px }
 label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .2rem }
@@ -306,7 +311,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 
 .chip {
   display: inline-block; padding: .1rem .5rem; border-radius: 999px;
-  font-size: .74rem; font-weight: 600; letter-spacing: .01em;
+  font-size: .75rem; font-weight: 600; letter-spacing: .01em;
   background: var(--card-2); color: var(--muted); border: 1px solid var(--line);
 }
 .chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent) }
@@ -367,7 +372,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
   position: absolute; left: 4%; bottom: 9%; z-index: 3;
   max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: rgba(0, 0, 0, .62); color: #fff;
-  border-radius: 999px; font-size: .66rem; font-weight: 700;
+  border-radius: 999px; font-size: .75rem; font-weight: 700;
   padding: .1rem .4rem; letter-spacing: .02em;
 }
 .art .flag.bad { background: color-mix(in srgb, var(--danger) 85%, #000) }
@@ -385,7 +390,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .eprow .t { flex: 1; font-weight: 550 }
 
 .crumbs { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-bottom: .8rem; font-size: .9rem }
-.crumbs button { background: none; border: none; color: var(--accent); padding: 0; font: inherit; cursor: pointer }
+.crumbs button { background: none; border: none; color: var(--accent); padding: 0; min-height: 28px; font: inherit; cursor: pointer }
 .crumbs span { color: var(--muted) }
 
 /* ---- the player ----------------------------------------------------------- */
@@ -636,7 +641,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 
 .keyrow { display: flex; align-items: center; gap: .5rem; width: 100% }
 .key {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .74rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem;
   color: var(--muted); word-break: break-all; overflow-wrap: anywhere;
   background: var(--card-2); border: 1px solid var(--line);
   border-radius: 8px; padding: .5rem .6rem; width: 100%; text-align: center;
@@ -738,11 +743,14 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 
 .controls input[type=range] {
   -webkit-appearance: none; appearance: none;
-  height: 4px; border-radius: 3px; padding: 0; border: none;
-  background: var(--line); cursor: pointer;
+  height: 28px; padding: 0; border: none; background: none; cursor: pointer;
+  --track: var(--line);
 }
+/* The line is thin and the field around it is not, so it can be hit. */
+.controls input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 3px; background: var(--track) }
+.controls input[type=range]::-moz-range-track { height: 4px; border-radius: 3px; background: var(--track) }
 .controls input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none;
+  -webkit-appearance: none; appearance: none; margin-top: -4.5px;
   width: 13px; height: 13px; border-radius: 50%; background: var(--accent); border: none;
 }
 .controls input[type=range]::-moz-range-thumb {
@@ -751,8 +759,8 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .controls input[type=range]:disabled { opacity: .4; cursor: default }
 
 .controls .scrub {
-  width: 100%; margin: 0 0 .45rem;
-  background: linear-gradient(to right, var(--accent) var(--played, 0%), var(--line) var(--played, 0%));
+  display: block; width: 100%; margin: -.4rem 0 0;
+  --track: linear-gradient(to right, var(--accent) var(--played, 0%), var(--line) var(--played, 0%));
 }
 .controls .vol { width: 5rem }
 
@@ -799,7 +807,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .compat { margin: 0 0 .5rem; font-size: .85rem; color: var(--muted) }
 .compat summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: .3rem }
 .compat summary::-webkit-details-marker { display: none }
-.compat summary::after { content: 'why?'; font-size: .72rem; color: var(--accent); border-bottom: 1px dotted var(--accent) }
+.compat summary::after { content: 'why?'; font-size: .75rem; color: var(--accent); border-bottom: 1px dotted var(--accent) }
 .compat[open] summary::after { content: 'hide' }
 .compat > div { margin-top: .4rem; max-width: 44rem }
 .compat p { margin: .3rem 0 }
@@ -815,7 +823,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 /* THREE ICONS, no words. Three labelled buttons is a sentence sitting in a toolbar,
  * and these three are exactly the kind of thing a picture says faster (Tim,
  * 2026-08-20). Square, so the group does not change width as the choice moves. */
-.viewtoggle button { display: grid; place-items: center; width: 1.9rem; height: 1.6rem; padding: 0 }
+.viewtoggle button { display: grid; place-items: center; width: 1.9rem; height: 1.75rem; padding: 0 }
 .viewtoggle button:hover:not(.on) { color: var(--fg) }
 .pickrow .grow { flex: 1 1 auto }
 
@@ -920,14 +928,14 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
  * top of. */
 .detailrow .mark, .trow .mark {
   position: static; flex: 0 0 auto; opacity: 1;
-  width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1;
+  width: 1.75rem; height: 1.75rem; padding: 0; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   border-radius: 999px; background: transparent; color: var(--muted);
   border: 1px solid var(--line);
 }
 .detailrow .mark { align-self: center }
 .detailrow .mark:hover, .trow .mark:hover { color: var(--fg); border-color: var(--line-strong) }
-.detailrow .mark.on, .trow .mark.on { background: var(--accent); color: #fff; border-color: transparent }
+.detailrow .mark.on, .trow .mark.on { background: var(--accent); color: var(--accent-fg); border-color: transparent }
 
 /* ---- the table view --------------------------------------------------------
  *
@@ -948,7 +956,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .trow.seen .tt { opacity: .62 }
 /* The heading is a label rather than a row you can press. */
 .thead {
-  cursor: default; color: var(--muted); font-size: .72rem; font-weight: 700;
+  cursor: default; color: var(--muted); font-size: .75rem; font-weight: 700;
   letter-spacing: .09em; text-transform: uppercase; border-bottom-color: var(--line-strong);
 }
 .trow .rowbar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(0, 0, 0, .35) }
@@ -984,8 +992,8 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
   position: absolute; top: .4rem; right: .4rem;
   min-width: 1.35rem; height: 1.35rem; padding: 0 .3rem;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 999px; font-size: .72rem; font-weight: 700;
-  background: var(--accent); color: #fff;
+  border-radius: 999px; font-size: .75rem; font-weight: 700;
+  background: var(--accent); color: var(--accent-fg);
   box-shadow: 0 1px 4px rgba(0,0,0,.4);
 }
 .poster .left { background: var(--bg-2); color: var(--fg); border: 1px solid var(--line) }
@@ -1010,7 +1018,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
  * twelve cards is not twelve crosses competing with the artwork. */
 .poster .forget {
   position: absolute; top: .4rem; left: .4rem;
-  width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1;
+  width: 1.75rem; height: 1.75rem; padding: 0; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   border-radius: 999px;
   background: rgba(0,0,0,.55); color: rgba(255,255,255,.7);
@@ -1107,7 +1115,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .autoplay input { margin: .15rem 0 0; accent-color: var(--accent) }
 
 .nextmeta .eyebrow {
-  margin: 0 0 .35rem; font-size: .72rem; font-weight: 700;
+  margin: 0 0 .35rem; font-size: .75rem; font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
 }
 .nextmeta h3 { margin: 0; font-size: 1.4rem }
@@ -1132,7 +1140,7 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .poster .next {
   position: absolute; top: .4rem; left: .4rem;
   padding: .1rem .4rem; border-radius: 999px;
-  font-size: .68rem; font-weight: 700; letter-spacing: .02em;
+  font-size: .75rem; font-weight: 700; letter-spacing: .02em;
   background: var(--bg-2); color: var(--fg); border: 1px solid var(--line);
 }
 
@@ -1144,21 +1152,21 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
  * ticks competing with the artwork. */
 .poster .mark {
   position: absolute; top: .4rem; right: .4rem;
-  width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1;
+  width: 1.75rem; height: 1.75rem; padding: 0; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   border-radius: 999px; font-size: .8rem; font-weight: 700;
   background: rgba(0,0,0,.55); color: rgba(255,255,255,.55);
   border: 1px solid transparent; opacity: 0; transition: opacity .12s ease;
 }
 .poster:hover .mark, .poster:focus-within .mark { opacity: 1 }
-.poster .mark.on { opacity: 1; background: var(--accent); color: #fff }
+.poster .mark.on { opacity: 1; background: var(--accent); color: var(--accent-fg) }
 
 /* Fix-the-match, opposite corner from the tick so the two controls cannot be
  * mistaken for each other. Same reveal-on-hover: a control on every tile of a
  * 240-film grid is noise until the pointer says which tile matters. */
 .poster .fixmatch {
   position: absolute; top: .4rem; left: .4rem;
-  width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1;
+  width: 1.75rem; height: 1.75rem; padding: 0; line-height: 1;
   display: flex; align-items: center; justify-content: center;
   border-radius: 999px;
   background: rgba(0,0,0,.55); color: rgba(255,255,255,.7);
@@ -1267,11 +1275,11 @@ label { font-size: .85rem; color: var(--muted); display: block; margin-bottom: .
 .ladderrow.bad .s { color: var(--warn) }
 
 .eprow .mark {
-  margin-left: .4rem; padding: .1rem .45rem; border-radius: 999px;
+  margin-left: .4rem; padding: .1rem .45rem; min-width: 28px; min-height: 28px; border-radius: 999px;
   font-size: .75rem; background: transparent; color: var(--muted);
   border: 1px solid var(--line);
 }
-.eprow .mark.on { background: var(--accent); color: #fff; border-color: transparent }
+.eprow .mark.on { background: var(--accent); color: var(--accent-fg); border-color: transparent }
 
 /* The tile is a div now - a button inside a button is invalid, and browsers disagree
  * about which one a click reaches. It still has to look and focus like a control. */
@@ -1511,7 +1519,7 @@ button svg, .viewtoggle svg { vertical-align: -.15em }
    remote library is paired. A plain select, because it is a rare, deliberate act -
    chips are for the phone's blend, and the desktop watches ONE library at a time. */
 .libpick {
-  background: var(--card-2); color: inherit; border: 1px solid var(--line);
+  background: var(--card-2); color: inherit; border: 1px solid var(--edge);
   border-radius: 8px; padding: .35rem .5rem; font-size: .85rem; max-width: 14rem;
 }
 
@@ -1548,7 +1556,10 @@ p.error { color: var(--danger); font-size: .85rem }
   .seg button { flex: 1 1 40% }
   .controls .vol { display: none }
   .libpick { max-width: 9.5rem }
-  .rootrow { flex-wrap: wrap }
+  .rootrow, .lenrow { flex-wrap: wrap }
+  .rootrow .rowmain, .lenrow .rowmain { flex-basis: 100% }
+  .rootrow .rowctl, .lenrow .rowctl { margin-left: auto }
+  .rootpath { white-space: normal }
 }
 
 /* TITLES CENTER wherever a card, sheet or modal carries one (Tim's copy
@@ -1688,7 +1699,7 @@ aside.sheet h3, .sheet-head h3 { text-align: center }
  *   1.5rem   the page - said once, at the top
  *    .95rem  a setting's name
  *    .8rem   the line under it, when it needs one
- *    .72rem  the group label above a run of rows, in caps
+ *    .75rem  the group label above a run of rows, in caps
  *
  * The amber is spent in exactly two places on a Settings page: which section you are
  * in, and a status chip when there is a status. It is the app's one loud colour and
@@ -1700,7 +1711,7 @@ aside.sheet h3, .sheet-head h3 { text-align: center }
   margin: 0 0 1.5rem;
 }
 .setgroup {
-  font-size: .72rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  font-size: .75rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
   color: var(--muted); margin: 1.6rem 0 .35rem;
 }
 .setgroup:first-child { margin-top: 0 }
@@ -1749,7 +1760,7 @@ aside.sheet h3, .sheet-head h3 { text-align: center }
   background: transparent; color: var(--danger); border-color: var(--danger);
 }
 .setrow .rowctl button.destructive:not(.iconbtn):hover:not(:disabled) {
-  background: var(--danger); color: #fff;
+  background: var(--danger); color: var(--danger-fg);
 }
 /* And a field or a chooser is a control like any other: the SAME width, not a minimum.
  * Left to themselves they take the width the form gives them, which on the Library
@@ -1836,7 +1847,7 @@ aside.sheet h3, .sheet-head h3 { text-align: center }
    feature (Tim, on his own dashboard, 2026-08-30). Quiet at rest, underlined on hover
    so it reads as the control it is. */
 .seeline {
-  background: none; border: none; padding: 0; margin: .15rem 0 0;
+  background: none; border: none; padding: 0; margin: .15rem 0 0; min-height: 28px;
   font: inherit; font-size: .85rem; color: var(--muted);
   display: inline-flex; align-items: center; gap: .15rem; cursor: pointer;
 }
@@ -1851,3 +1862,40 @@ aside.sheet h3, .sheet-head h3 { text-align: center }
 .folderpick .rowname { display: inline-flex; align-items: center; gap: .35rem }
 /* The "n folders chosen" line under the segmented choice, centred with the panel. */
 .seeline.center-self { align-self: center }
+
+/* ---- fingers, focus and motion ---------------------------------------------- */
+
+.modal:focus, .sheet:focus, .resumeover .card:focus, .nextcard:focus { outline: none }
+
+/* A FINGER NEEDS 44px (../DESIGN-RULES.md, rule 8). A mouse gets the sizes above, which
+ * are 28px and more. Fields are 16px here, or an iPhone zooms in when one is tapped. */
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]):not([type=radio]), .searchbox, .compat summary { min-height: 44px }
+  input, select, .rootrow select, .watchas select, .libpick, .roots .root select, .dur select { font-size: max(16px, 1rem) }
+  .brand, .seeline, .crumbs button, .viewtoggle button { min-height: 44px }
+  button.iconbtn, .setrow .rowctl button.iconbtn, .viewtoggle button, .crumbs button,
+  .acts button.icon, .titleacts button.icon, .detailrow .mark, .trow .mark, .eprow .mark { min-width: 44px; min-height: 44px }
+  .controls input[type=range] { height: 44px }
+  .controls .scrub { margin: -.6rem 0 -.3rem }
+  .controls .row { gap: 0 }
+  .topbar { gap: .4rem }
+  .barright { gap: 0 }
+  .barright .dot { top: .6rem; right: .6rem }
+  .searchbox { padding-top: 0; padding-bottom: 0 }
+  .autoplay { min-height: 44px; align-items: center }
+  .autoplay input { width: 20px; height: 20px; margin: 0 }
+  /* The small round marks on a poster keep their size and get the room around them. There
+   * is no pointer here to bring them out, so they are always shown. */
+  .poster .mark, .poster .forget, .poster .fixmatch { min-width: 0; min-height: 0; opacity: 1 }
+  .poster .mark::before, .poster .forget::before, .poster .fixmatch::before { content: ''; position: absolute; inset: -9px }
+}
+
+/* A phone held upright: the time gets its own line, or the last button falls off the row. */
+@media (max-width: 480px) and (pointer: coarse) {
+  .controls .row > .hint { order: -1; flex-basis: 100%; margin: 0; text-align: center }
+}
+
+/* This device asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}

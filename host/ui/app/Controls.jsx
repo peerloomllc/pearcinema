@@ -120,6 +120,8 @@ export default function Controls ({ video, at, duration, onSeek, busy, subs, liv
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'select' || tag === 'textarea') return
+      // A question over the film has the keys to itself.
+      if (e.target?.closest?.('[aria-modal]')) return
       if (e.key === ' ' || e.key === 'k') { e.preventDefault(); toggle() }
       else if (e.key === 'ArrowRight') nudge(10)
       else if (e.key === 'ArrowLeft') nudge(-10)

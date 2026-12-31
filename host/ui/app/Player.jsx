@@ -32,7 +32,7 @@ import { api, withBase, fmtRuntime, fmtExact, fmtSize, fmtClock, episodeCode } f
 import { verdictFor, containerName, capabilityQuery } from './playback'
 import Controls from './Controls'
 import Skin from './Skin'
-import { loadSkinPref, loadTonePref, PREF_EVENT, TONE_PREF } from './ui'
+import { loadSkinPref, loadTonePref, PREF_EVENT, TONE_PREF, notify, useOverPage } from './ui'
 import { Blocked, Check, Close, Info, Download as DownloadIcon, Trash } from './icons'
 
 // HOW LONG THE CARD WAITS before the next episode starts itself. Ten seconds is
@@ -128,7 +128,6 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
   // whose scrubber) falls out correctly. `dlTick` re-looks after start/cancel/
   // remove, and the poll keeps itself alive only while a download runs.
   const [dl, setDl] = useState(null)
-  const [dlErr, setDlErr] = useState('')
   const [dlTick, setDlTick] = useState(0)
   // NOTHING STREAMS UNTIL THE KEPT COPY IS KNOWN. Rendering the video off the
   // LIBRARY's facts while the downloads answer was still in flight fired one
@@ -297,6 +296,11 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
   // before the host answers, and for a list of films.
   const idx = queue.findIndex(q => q.id === item.id)
   const next = sib?.next || (idx >= 0 && idx + 1 < queue.length ? queue[idx + 1] : null)
+
+  const closeNext = () => { setLeft(null); setUpNext(false) }
+  const offerBox = useOverPage(() => setOffer(null), offer !== null && !blocked)
+  const nextBox = useOverPage(closeNext, !!(upNext && next))
+  const detailsBox = useOverPage(() => setDetails(false), details)
   const prev = sib?.prev || (idx > 0 ? queue[idx - 1] : null)
 
   // THE COUNTDOWN, one second at a time, and it exists only while `left` is a
@@ -446,15 +450,9 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
             not tell them which of two attempts this was. */}
         {offer !== null && !blocked && (
           <div class='resumeover'>
-            <div class='card'>
+            <div ref={offerBox} tabIndex={-1} class='card' role='dialog' aria-modal='true' aria-label={'Resume at ' + fmtClock(offer) + '?'}>
               <h3>Resume at {fmtClock(offer)}?</h3>
               <div class='row two'>
-                <button onClick={() => {
-                  wantPlay.current = true
-                  seekTo(offer)
-                  setOffer(null)
-                  if (!generated) video.current?.play().catch(() => {})
-                }}>Resume</button>
                 <button class='ghost' onClick={() => {
                   // START OVER MEANS FROM ZERO, and it used to mean only "stop asking"
                   // - which left the element wherever it happened to be. On a file that
@@ -464,6 +462,12 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
                   setOffer(null)
                   if (!generated) video.current?.play().catch(() => {})
                 }}>Start Over</button>
+                <button autofocus onClick={() => {
+                  wantPlay.current = true
+                  seekTo(offer)
+                  setOffer(null)
+                  if (!generated) video.current?.play().catch(() => {})
+                }}>Resume</button>
               </div>
             </div>
           </div>
@@ -480,7 +484,7 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
             closes, nothing jumps. */}
         {upNext && next && (
           <div class='nextover'>
-            <div class='nextcard'>
+            <div ref={nextBox} tabIndex={-1} class='nextcard' role='dialog' aria-modal='true' aria-label='Playing next'>
               <div class='nextside'>
                 <button
                   class='nextdial'
@@ -517,7 +521,7 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
                   <span>Autoplay</span>
                 </label>
 
-                <button class='ghost' onClick={() => { setLeft(null); setUpNext(false) }}>Cancel</button>
+                <button class='ghost' onClick={closeNext}>Cancel</button>
               </div>
 
               <div class='nextmeta'>
@@ -609,7 +613,7 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
       {/* The sheet, and the scrim that closes it. Over the page rather than beside it,
           so nothing is narrower for its sake while it is shut. */}
       <div class={'scrim' + (details ? ' on' : '')} onClick={() => setDetails(false)} />
-      <aside class={'sheet' + (details ? ' open' : '')} aria-hidden={!details}>
+      <aside ref={detailsBox} tabIndex={-1} class={'sheet' + (details ? ' open' : '')} role='dialog' aria-label='Details' aria-hidden={!details} inert={!details}>
         <div class='sheet-head'>
           <h3>Details</h3>
           <button class='iconbtn' onClick={() => setDetails(false)} aria-label='Close'><Close size={16} /></button>
@@ -667,9 +671,8 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
                   title='Download to this computer'
                   aria-label='Download to this computer'
                   onClick={async () => {
-                    setDlErr('')
                     const r = await api('/api/download', { itemId: item.id, capabilities: caps })
-                    if (r?.error) return setDlErr(r.error)
+                    if (r?.error) return notify('That did not download', r.error)
                     setDlTick(t => t + 1)
                   }}
                 ><DownloadIcon size={18} /></button>
@@ -706,7 +709,6 @@ export default function Player ({ item, caps, queue = [], onPlay, onClose, onUp 
                 ><Trash size={17} /></button>
               </div>
             )}
-            {dlErr && <p class='error'>{dlErr}</p>}
           </>
         )}
 

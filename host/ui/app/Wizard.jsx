@@ -16,6 +16,7 @@ import { setupSteps, dismissSetup, DEFAULT_LIBRARY_NAME } from './setup'
 import SourcePanel from './SourcePanel'
 import Metadata from './Metadata'
 import Pair from './Pair'
+import { notify } from './ui'
 
 export default function Wizard ({ state, reload, onDone, onRemotePaired = null }) {
   const steps = setupSteps(state)
@@ -30,14 +31,13 @@ export default function Wizard ({ state, reload, onDone, onRemotePaired = null }
   const [friend, setFriend] = useState(false)
   const [friendLink, setFriendLink] = useState('')
   const [friendBusy, setFriendBusy] = useState(false)
-  const [friendErr, setFriendErr] = useState('')
   const step = steps[i]
 
   const pairFriend = async () => {
-    setFriendBusy(true); setFriendErr('')
+    setFriendBusy(true)
     const r = await api('/api/remote/pair', { link: friendLink.trim() })
     setFriendBusy(false)
-    if (r?.error) return setFriendErr(r.error)
+    if (r?.error) return notify('That did not pair', r.error)
     dismissSetup()
     if (onRemotePaired) onRemotePaired(r.libraryId)
   }
@@ -97,7 +97,6 @@ export default function Wizard ({ state, reload, onDone, onRemotePaired = null }
                   onInput={e => setFriendLink(e.currentTarget.value)}
                 />
               </div>
-              {friendErr && <p class='error'>{friendErr}</p>}
               <div class='confirm-actions'>
                 <button class='ghost' onClick={() => setFriend(false)}>Back</button>
                 <button onClick={pairFriend} disabled={friendBusy || !friendLink.trim()}>

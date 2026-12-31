@@ -330,11 +330,9 @@ function Poster ({ item, caps, onOpen, label = null, watch = null, badge = null,
 // note to self. Your open asks live in Settings, Remote libraries.
 function AskFor ({ name }) {
   const [sent, setSent] = useState(false)
-  const [err, setErr] = useState('')
   const ask = async (kind) => {
-    setErr('')
     const r = await api('/api/request', { kind, name })
-    if (r?.error) return setErr(r.error)
+    if (r?.error) return notify('That was not asked for', r.error)
     setSent(true)
   }
   if (sent) return <p class='hint'>Asked. Your requests live in Settings, under Remote libraries.</p>
@@ -345,7 +343,6 @@ function AskFor ({ name }) {
         <button class='ghost' onClick={() => ask('movie')}>Ask for it as a film</button>
         <button class='ghost' onClick={() => ask('series')}>Ask for it as a show</button>
       </div>
-      {err && <p class='error'>{err}</p>}
     </div>
   )
 }
