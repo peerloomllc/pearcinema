@@ -22,6 +22,7 @@ import {
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
 import { Sheet, Popup, closeTop } from './Popup'
+import { Licenses } from './Licenses'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
 import { whatsNew, boldParts } from './whatsNew'
@@ -1154,6 +1155,7 @@ export default function App () {
   const [aboutOpen, setAboutOpen] = useState(null)
   const toggleAbout = (id) => setAboutOpen((cur) => (cur === id ? null : id))
   const [donate, setDonate] = useState(false)
+  const [licenses, setLicenses] = useState(false)
   const [notes, setNotes] = useState(null) // the release notes to show after an update, or 'all' from About
 
   // The profile header's editable claim. Seeded from identity.get; dirty when
@@ -3466,7 +3468,8 @@ export default function App () {
       <Section id='oss' title='Open source' Icon={Code} open={aboutOpen === 'oss'} onToggle={toggleAbout}>
         <p>PearCinema is open source under the MIT license. Read the code, file an issue, or contribute.</p>
         <div className='btnrow'>
-          <button onClick={() => openUrl(GITHUB_URL)}>View on GitHub ↗</button>
+          <button onClick={() => openUrl(GITHUB_URL)}>GitHub ↗</button>
+          <button onClick={() => setLicenses(true)}>Licenses</button>
         </div>
       </Section>
 
@@ -3755,6 +3758,7 @@ export default function App () {
       )}
 
       {donate && <DonationSheet onClose={() => setDonate(false)} />}
+      {licenses && <Licenses onClose={() => setLicenses(false)} />}
 
       {popup}
 

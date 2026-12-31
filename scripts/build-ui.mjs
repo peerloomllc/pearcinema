@@ -10,6 +10,7 @@
 import { build } from 'esbuild'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { licenses } from './licenses.mjs'
 
 const OUT = 'assets/index.html'
 const TMP_JS = 'src/ui/.phone.bundle'
@@ -34,7 +35,8 @@ await build({
   alias: { react: 'preact/compat', 'react-dom': 'preact/compat' },
   define: {
     'process.env.NODE_ENV': '"production"',
-    __APP_VERSION__: JSON.stringify(APP_VERSION)
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __LICENSES__: JSON.stringify(licenses())
   },
   outfile: TMP_JS,
   legalComments: 'none',
