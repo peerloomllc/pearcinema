@@ -59,6 +59,7 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
     setTesting(true)
     const t = await api('/api/metadata/test', { key })
     setTesting(false)
+    if (!t?.ok) return notify('TMDB did not accept the key', t?.error)
     setTested(t)
   }
 
@@ -82,8 +83,8 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
     setTesting(true)
     const t = await api('/api/metadata/test', { key })
     setTesting(false)
+    if (!t?.ok) return notify('TMDB did not accept the key', t?.error)
     setTested(t)
-    if (!t?.ok) return
     await save(meta.enabled)
     setKeyOpen(false)
   }
@@ -191,7 +192,6 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
                   onKeyDown={e => { if (e.key === 'Enter') saveKey() }}
                 />
               </div>
-              {tested && !tested.ok && <p class='error'>{tested.error}</p>}
               <div class='actions'>
                 <button disabled={!key || testing} onClick={saveKey}>
                   {testing ? 'Checking…' : 'Save key'}
@@ -301,8 +301,8 @@ export default function Metadata ({ embedded = false, rows = false, onEnabled = 
         <button class='ghost' disabled={!key || testing} onClick={test}>{testing ? 'Testing…' : 'Test'}</button>
       </div>
       {tested && (
-        <p class={'hint'} style={tested.ok ? 'color:var(--ok)' : 'color:var(--danger)'}>
-          {tested.ok ? 'TMDB accepted the key.' : tested.error}
+        <p class='hint' style='color:var(--good)'>
+          TMDB accepted the key.
         </p>
       )}
 

@@ -21,6 +21,7 @@ import {
   Screencast, Pause, Prohibit, Rewind, FastForward, Broadcast
 } from '@phosphor-icons/react'
 import { call, on, haptic } from './bridge'
+import { Sheet, Popup, closeTop } from './Popup'
 import { HomeToPhone, MineIcon, FriendIcon, DemoIcon, ScanCode } from './SetupPictures'
 import { loadThemePref, applyThemePref, onSystemThemeChange } from './theme'
 import { whatsNew, boldParts } from './whatsNew'
@@ -76,17 +77,15 @@ function WhatsNew ({ sections, entries, onClose }) {
   // Seen once it is on screen.
   useEffect(() => { call('setSettings', { whatsNewSeen: APP_VERSION }).catch(() => {}) }, [])
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet notes' role='dialog' aria-label='What’s new in PearCinema' onClick={(e) => e.stopPropagation()}>
-        <h1>What’s new in PearCinema</h1>
-        {sections
-          ? <NoteSections sections={sections} />
-          : entries.map((e) => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
-        <div className='acts'>
-          <button className='primary' onClick={onClose}>OK</button>
-        </div>
+    <Sheet label='What’s new in PearCinema' className='notes' onClose={onClose}>
+      <h1>What’s new in PearCinema</h1>
+      {sections
+        ? <NoteSections sections={sections} />
+        : entries.map((e) => <Fragment key={e.version}><h2>{e.version}</h2><NoteSections sections={e.sections} /></Fragment>)}
+      <div className='acts'>
+        <button className='primary' onClick={onClose}>OK</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -321,39 +320,37 @@ function DonationSheet ({ onClose }) {
   }
 
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={(e) => e.stopPropagation()}>
-        <h1>⚡ Bitcoin Lightning ⚡</h1>
-        <p className='muted sm'>
-          Support PearCinema with Bitcoin over Lightning (fast and low-fee), or
-          on-chain.
-        </p>
+    <Sheet label='Bitcoin' onClose={onClose}>
+      <h1>⚡ Bitcoin Lightning ⚡</h1>
+      <p className='muted sm'>
+        Support PearCinema with Bitcoin over Lightning (fast and low-fee), or
+        on-chain.
+      </p>
 
-        {hasWallet && (
-          <button
-            className='primary wide'
-            onClick={() => { openUrl('lightning:' + LIGHTNING_ADDRESS); onClose() }}
-          >
-            Open in your Lightning wallet
-          </button>
-        )}
+      {hasWallet && (
+        <button
+          className='primary wide'
+          onClick={() => { openUrl('lightning:' + LIGHTNING_ADDRESS); onClose() }}
+        >
+          Open in your Lightning wallet
+        </button>
+      )}
 
-        <h2>Lightning address</h2>
-        <div className='key'>{LIGHTNING_ADDRESS}</div>
-        <div className='btnrow'>
-          <button onClick={() => copy('ln', LIGHTNING_ADDRESS)}>{copied === 'ln' ? 'Copied' : 'Copy'}</button>
-          <button onClick={() => openUrl(STRIKE_TIP_URL)}>Pay in a browser ↗</button>
-        </div>
-
-        <h2>On-chain Bitcoin</h2>
-        <div className='key'>{BTC_ONCHAIN_ADDRESS}</div>
-        <div className='btnrow'>
-          <button onClick={() => copy('btc', BTC_ONCHAIN_ADDRESS)}>{copied === 'btc' ? 'Copied' : 'Copy'}</button>
-        </div>
-
-        <button className='wide' style={{ marginTop: '1rem' }} onClick={onClose}>Close</button>
+      <h2>Lightning address</h2>
+      <div className='key'>{LIGHTNING_ADDRESS}</div>
+      <div className='btnrow'>
+        <button onClick={() => copy('ln', LIGHTNING_ADDRESS)}>{copied === 'ln' ? 'Copied' : 'Copy'}</button>
+        <button onClick={() => openUrl(STRIKE_TIP_URL)}>Pay in a browser ↗</button>
       </div>
-    </div>
+
+      <h2>On-chain Bitcoin</h2>
+      <div className='key'>{BTC_ONCHAIN_ADDRESS}</div>
+      <div className='btnrow'>
+        <button onClick={() => copy('btc', BTC_ONCHAIN_ADDRESS)}>{copied === 'btc' ? 'Copied' : 'Copy'}</button>
+      </div>
+
+      <button className='wide' style={{ marginTop: '1rem' }} onClick={onClose}>Close</button>
+    </Sheet>
   )
 }
 
@@ -491,7 +488,7 @@ function Tile ({ item, artBase, saved, onOpen, onLong, onSave, list = false, onA
             and a button inside a button disappears for a screen reader. */}
         <div className='meta' role='button'>
           <div className='t'>{item.title}</div>
-          <div className='sub'>{[item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
+          <div className='sub'>{[unreachable && 'Offline', item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
         </div>
         {onSave && (
           <button
@@ -519,7 +516,7 @@ function Tile ({ item, artBase, saved, onOpen, onLong, onSave, list = false, onA
       <div role='button' {...press}>
         <Cover src={item.artId && artBase ? `${artBase}${encodeURIComponent(item.artId)}?s=350` : null} title={item.title} onArt={onArt} />
         <div className='t'>{item.title}</div>
-        <div className='sub'>{[item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
+        <div className='sub'>{[unreachable && 'Offline', item.year, fmtPart(item.part), fmtRuntime(item.runtime)].filter(Boolean).join(' · ')}</div>
       </div>
     </div>
   )
@@ -557,32 +554,25 @@ function Grid ({ items, artBase, savedSet, onOpen, onLong, onSave, cols = 2, onA
   )
 }
 
-// Removing a library ends this phone's access at the other end too, so it asks. The sheet
+// Removing a library ends this phone's access at the other end too, so it asks. The question
 // stays up while it works: telling a library that is switched off takes a few seconds.
 function RemoveLibrarySheet ({ library, canDownload, onClose, onRemoved, onFailed }) {
   const [busy, setBusy] = useState(false)
-  const close = busy ? undefined : onClose
   return (
-    <div className='sheetwrap' onClick={close}>
-      <div className='sheet' onClick={(e) => e.stopPropagation()}>
-        <h3>Remove {library.libraryName || 'this library'}?</h3>
-        <p className='muted sm'>
-          Its films disappear from this phone
-          {canDownload ? ', and the ones you downloaded from it are deleted' : ''}. To get it
-          back you will need a new pairing code.
-        </p>
-        <div className='acts'>
-          <button
-            className='danger' disabled={busy}
-            onClick={() => {
-              setBusy(true)
-              call('hosts.remove', { hostKey: library.hostKey }).then(onRemoved).catch(onFailed)
-            }}
-          ><Trash size={18} /> {busy ? 'Removing…' : 'Remove'}</button>
-          <button className='ghost' disabled={busy} onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </div>
+    <Popup
+      title={`Remove ${library.libraryName || 'this library'}?`} danger busy={busy} onClose={onClose}
+      confirm={busy ? 'Removing…' : 'Remove'}
+      onConfirm={() => {
+        setBusy(true)
+        call('hosts.remove', { hostKey: library.hostKey }).then(onRemoved).catch(onFailed)
+      }}
+    >
+      <p>
+        Its films disappear from this phone
+        {canDownload ? ', and the ones you downloaded from it are deleted' : ''}. To get it
+        back you will need a new pairing code.
+      </p>
+    </Popup>
   )
 }
 
@@ -604,38 +594,24 @@ function PairLinkSheet ({ link, hosts, demo, onClose, onPaired }) {
     } catch (e) { setError(pairingProblem(e.message)); setBusy(false) }
   }
   return (
-    <div className='sheetwrap' onClick={busy ? undefined : onClose}>
-      <div className='sheet' onClick={(e) => e.stopPropagation()}>
-        <h3>{known ? `Pair with ${name || known.libraryName || 'this library'} again?` : 'Add this library?'}</h3>
-        <p className='muted sm'>
-          {known
-            ? 'This phone already has this library. Pairing again gives it what the new code allows.'
-            : <>{name ? <b>{name}</b> : 'This library'} will be added to this phone.{demo ? ' Its films replace the demo films.' : ''}</>}
-        </p>
-        {error && <div className='error' role='alert'>{error}</div>}
-        <div className='acts'>
-          <button className='primary' disabled={busy} onClick={pair}>{busy ? 'Pairing…' : 'Pair'}</button>
-          <button className='ghost' disabled={busy} onClick={onClose}>Cancel</button>
-        </div>
-      </div>
-    </div>
+    <Popup
+      title={known ? `Pair with ${name || known.libraryName || 'this library'} again?` : 'Add this library?'}
+      busy={busy} onClose={onClose} confirm={busy ? 'Pairing…' : 'Pair'} onConfirm={pair}
+    >
+      <p>
+        {known
+          ? 'This phone already has this library. Pairing again gives it what the new code allows.'
+          : <>{name ? <b>{name}</b> : 'This library'} will be added to this phone.{demo ? ' Its films replace the demo films.' : ''}</>}
+      </p>
+      {error && <div className='error' role='alert'>{error}</div>}
+    </Popup>
   )
 }
 
 // THE ONE PLACE A FAILURE IS SHOWN, over whatever is on screen. It stays until it is
 // closed: this used to be a line on two of the pages, cleared by the next list to load.
 function ProblemCard ({ text, onClose }) {
-  const ok = useRef(null)
-  useEffect(() => { ok.current?.focus() }, [text])
-  return (
-    <div className='resumeover problem' onClick={onClose}>
-      <div className='card' role='alertdialog' aria-modal='true' aria-labelledby='problem-title' aria-describedby='problem-text' onClick={(e) => e.stopPropagation()}>
-        <h3 id='problem-title'>That did not work</h3>
-        <p id='problem-text'>{text}</p>
-        <button ref={ok} className='primary' onClick={onClose}>OK</button>
-      </div>
-    </div>
-  )
+  return <Popup title='That did not work' onClose={onClose}><p>{text}</p></Popup>
 }
 
 // The donor's connecting screen, replacing the skeleton placeholders (Tim,
@@ -672,34 +648,32 @@ function ActionSheet ({ item, saved, watched, downloaded, onClose, onPlay, onSav
     ? [...new Set(item.copies.map((c) => (libraryNames && libraryNames.get(c.libraryId)) || null).filter(Boolean))]
     : []
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={(e) => e.stopPropagation()}>
-        <h3>{item.title}</h3>
-        {copyLibs.length > 1 && <p className='muted sm'>On {copyLibs.length} servers: {copyLibs.join(', ')}</p>}
-        <div className='acts'>
-          {playable && <button onClick={() => { onClose(); onPlay(item) }}><Play size={18} /> Play</button>}
-          <button onClick={() => { onClose(); onSave(item) }}>
-            <BookmarkSimple size={18} /> {saved ? 'Remove from watchlist' : 'Add to watchlist'}
+    <Sheet label={item.title} onClose={onClose}>
+      <h3>{item.title}</h3>
+      {copyLibs.length > 1 && <p className='muted sm'>On {copyLibs.length} servers: {copyLibs.join(', ')}</p>}
+      <div className='acts'>
+        {playable && <button onClick={() => { onClose(); onPlay(item) }}><Play size={18} /> Play</button>}
+        <button onClick={() => { onClose(); onSave(item) }}>
+          <BookmarkSimple size={18} /> {saved ? 'Remove from watchlist' : 'Add to watchlist'}
+        </button>
+        <button onClick={() => { onClose(); onWatched(item, !watched) }}>
+          <CheckCircle size={18} /> {watched ? 'Mark unwatched' : 'Mark watched'}
+        </button>
+        {/* A null onDownload hides it, which is what demo mode passes: those films
+            are already on the phone. */}
+        {playable && onDownload && (
+          <button onClick={() => { onClose(); onDownload(item, !downloaded) }}>
+            <DownloadSimple size={18} /> {downloaded ? 'Remove download' : 'Download'}
           </button>
-          <button onClick={() => { onClose(); onWatched(item, !watched) }}>
-            <CheckCircle size={18} /> {watched ? 'Mark unwatched' : 'Mark watched'}
+        )}
+        {playable && onCast && (
+          <button onClick={() => { onClose(); onCast(item) }}>
+            <Screencast size={18} /> Play on TV
           </button>
-          {/* A null onDownload hides it, which is what demo mode passes: those films
-              are already on the phone. */}
-          {playable && onDownload && (
-            <button onClick={() => { onClose(); onDownload(item, !downloaded) }}>
-              <DownloadSimple size={18} /> {downloaded ? 'Remove download' : 'Download'}
-            </button>
-          )}
-          {playable && onCast && (
-            <button onClick={() => { onClose(); onCast(item) }}>
-              <Screencast size={18} /> Play on TV
-            </button>
-          )}
-          <button className='ghost' onClick={onClose}>Cancel</button>
-        </div>
+        )}
+        <button className='ghost' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -708,41 +682,39 @@ function ActionSheet ({ item, saved, watched, downloaded, onClose, onPlay, onSav
 // whose Home Assistant reported it - the cast must stream from that host.
 function CastSheet ({ sheet, hostCount, onPick, onClose }) {
   return (
-    <div className='sheetwrap' onClick={onClose}>
-      <div className='sheet' onClick={(e) => e.stopPropagation()}>
-        <h3>Play on a TV</h3>
-        {sheet.targets === null && <p className='muted center-p'>Looking for TVs…</p>}
-        {sheet.targets !== null && !sheet.enabled && (
-          <p className='muted'>
-            No TVs are set up. Casting is turned on at the library's dashboard,
-            under Settings, Casting.
-          </p>
-        )}
-        {sheet.targets !== null && sheet.enabled && sheet.targets.length === 0 && !(sheet.needsChannel || []).length && (
-          <p className='muted'>No TVs were found on the library's network right now.</p>
-        )}
-        {/* THE ONE STEP NOBODY COULD GUESS. A Roku is found on the wire but cannot be
-            told to play until the free Media Assistant channel is on it, so the host
-            names each such Roku and the picker says so here - a television missing
-            from this list explains nothing (a support email, 2026-08-29). */}
-        {(sheet.needsChannel || []).length > 0 && (
-          <p className='muted'>
-            {sheet.needsChannel.length === 1
-              ? `Found ${sheet.needsChannel[0].name}, but it has no Media Assistant channel yet.`
-              : `Found ${sheet.needsChannel.map((d) => d.name).join(', ')}, but they have no Media Assistant channel yet.`}
-            {' '}Install the free Media Assistant channel from the Roku channel store, then open this again.
-          </p>
-        )}
-        <div className='acts'>
-          {(sheet.targets || []).map((t) => (
-            <button key={t.libraryId + t.entityId} onClick={() => onPick(sheet.item, t)}>
-              <Screencast size={18} /> {t.name}{hostCount > 1 ? ` · ${t.libraryName || 'Library'}` : ''}
-            </button>
-          ))}
-          <button className='ghost' onClick={onClose}>Cancel</button>
-        </div>
+    <Sheet label='Play on a TV' onClose={onClose}>
+      <h3>Play on a TV</h3>
+      {sheet.targets === null && <p className='muted center-p'>Looking for TVs…</p>}
+      {sheet.targets !== null && !sheet.enabled && (
+        <p className='muted'>
+          No TVs are set up. Casting is turned on at the library's dashboard,
+          under Settings, Casting.
+        </p>
+      )}
+      {sheet.targets !== null && sheet.enabled && sheet.targets.length === 0 && !(sheet.needsChannel || []).length && (
+        <p className='muted'>No TVs were found on the library's network right now.</p>
+      )}
+      {/* THE ONE STEP NOBODY COULD GUESS. A Roku is found on the wire but cannot be
+          told to play until the free Media Assistant channel is on it, so the host
+          names each such Roku and the picker says so here - a television missing
+          from this list explains nothing (a support email, 2026-08-29). */}
+      {(sheet.needsChannel || []).length > 0 && (
+        <p className='muted'>
+          {sheet.needsChannel.length === 1
+            ? `Found ${sheet.needsChannel[0].name}, but it has no Media Assistant channel yet.`
+            : `Found ${sheet.needsChannel.map((d) => d.name).join(', ')}, but they have no Media Assistant channel yet.`}
+          {' '}Install the free Media Assistant channel from the Roku channel store, then open this again.
+        </p>
+      )}
+      <div className='acts'>
+        {(sheet.targets || []).map((t) => (
+          <button key={t.libraryId + t.entityId} onClick={() => onPick(sheet.item, t)}>
+            <Screencast size={18} /> {t.name}{hostCount > 1 ? ` · ${t.libraryName || 'Library'}` : ''}
+          </button>
+        ))}
+        <button className='ghost' onClick={onClose}>Cancel</button>
       </div>
-    </div>
+    </Sheet>
   )
 }
 
@@ -929,7 +901,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
         {pendingLink && (
           <p className='muted sm'>You opened a pairing link. Name yourself and this phone, then tap Pair.</p>
         )}
-        {error && <div className='error'>{error}</div>}
+        {error && <ProblemCard text={error} onClose={() => setError('')} />}
         <button
           className='primary'
           onClick={() => { if (pendingLink) pairWith(pendingLink); else setPhase('whose') }}
@@ -1020,7 +992,7 @@ function Onboarding ({ onPaired, initialLink = '', addHost = false, onCancel = n
             : 'Show the pairing code on the server\'s dashboard and scan it, or paste the link under it.'}
       </p>
       <ScanCode />
-      {error && <div className='error'>{error}</div>}
+      {error && <ProblemCard text={error} onClose={() => setError('')} />}
 
       <button className='primary scanbtn' onClick={scan} disabled={!ready}>
         <QrCode size={20} weight='bold' /> {busy ? 'Pairing…' : 'Scan QR'}
@@ -1607,20 +1579,8 @@ export default function App () {
     const offTheme = onSystemThemeChange(() => applyThemePref(loadThemePref(), { persist: false }))
     window.__pearBack = () => {
       const u = uiRef.current
-      if (u.err) return setErrText('')
-      if (u.showNotes) return setNotes(null)
-      if (u.sheet) return setSheet(null)
-      if (u.castSheet) return setCastSheet(null)
-      if (u.revoking) return setRevoking(null)
-      if (u.removing) return setRemoving(null)
-      if (u.linkAsk) return setPairLink('')
-      if (u.clearAsk) return setClearAsk(false)
-      if (u.relayAsk) return setRelayAsk(null)
-      if (u.askTitle) return setAskTitle(false)
+      if (closeTop()) return
       if (u.libMenuOpen) return setLibMenuOpen(false)
-      if (u.donate) return setDonate(false)
-      if (u.showDisplay) return setShowDisplay(false)
-      if (u.resumeOffer) return setResumeOffer(null)
       if (u.addingLibrary) return setAddingLibrary(false)
       if (u.title) return setTitle(null)
       if (u.season) return setSeason(null)
@@ -2404,9 +2364,12 @@ export default function App () {
   }
 
   const onPullStart = (e) => {
-    pullStartY.current = window.scrollY <= 0 && !refreshing ? e.touches[0].clientY : null
+    // Not with two fingers, and not while zoomed in: that is moving around the page.
+    const zoomed = (window.visualViewport?.scale || 1) > 1.01
+    pullStartY.current = window.scrollY <= 0 && !refreshing && !zoomed && e.touches.length === 1 ? e.touches[0].clientY : null
   }
   const onPullMove = (e) => {
+    if (e.touches.length > 1) { pullStartY.current = null; setPull(0) }
     if (pullStartY.current == null) return
     const dy = e.touches[0].clientY - pullStartY.current
     if (dy > 0) setPull(Math.min(90, dy * 0.5))
@@ -2580,9 +2543,8 @@ export default function App () {
                         role='menuitem'
                         className={(mergedFilter === h.libraryId ? 'on' : '') + (h.online === false && !h.inMerge ? ' off' : '')}
                         onClick={() => { pickFilter(h.libraryId); setLibMenuOpen(false) }}
-                        title={h.online === false && !h.inMerge ? 'Offline' : undefined}
                       >
-                        {h.libraryName || 'Library'}
+                        {h.libraryName || 'Library'}{h.online === false && !h.inMerge ? ' (offline)' : ''}
                       </button>
                     ))}
                     <div className='libmenu-sep' />
@@ -3634,28 +3596,22 @@ export default function App () {
       )}
 
       {revoking && (
-        <div className='sheetwrap' onClick={() => setRevoking(null)}>
-          <div className='sheet' onClick={(e) => e.stopPropagation()}>
-            <h3>Cut off {revoking.label || 'this device'}?</h3>
-            <p className='muted sm'>
-              Access ends within the second. Anything it is streaming stops, and anything it put
-              on a TV goes dark. Pairing again is the only way back in.
-            </p>
-            <div className='acts'>
-              <button
-                className='danger'
-                onClick={() => {
-                  const d = revoking
-                  setRevoking(null)
-                  call('device.revoke', { deviceKey: d.deviceKey })
-                    .then(() => { say('Cut off within the second'); loadYou('manage') })
-                    .catch((e) => setErr(e.message))
-                }}
-              ><Prohibit size={18} /> Cut off</button>
-              <button className='ghost' onClick={() => setRevoking(null)}>Cancel</button>
-            </div>
-          </div>
-        </div>
+        <Popup
+          title={`Cut off ${revoking.label || 'this device'}?`} danger confirm='Cut off'
+          onClose={() => setRevoking(null)}
+          onConfirm={() => {
+            const d = revoking
+            setRevoking(null)
+            call('device.revoke', { deviceKey: d.deviceKey })
+              .then(() => { say('Cut off within the second'); loadYou('manage') })
+              .catch((e) => setErr(e.message))
+          }}
+        >
+          <p>
+            Access ends within the second. Anything it is streaming stops, and anything it put
+            on a TV goes dark. Pairing again is the only way back in.
+          </p>
+        </Popup>
       )}
 
       {removing && (
@@ -3676,68 +3632,52 @@ export default function App () {
       )}
 
       {/* Clearing FORGETS the places rather than hiding the list (Tim,
-          2026-08-20), so it says so and asks - the app's own sheet, for the
+          2026-08-20), so it says so and asks - the app's own question, for the
           same reason revoke's is: a WebView's confirm() is at the shell's
           mercy. */}
       {clearAsk && (
-        <div className='sheetwrap' onClick={() => setClearAsk(false)}>
-          <div className='sheet' onClick={(e) => e.stopPropagation()}>
-            <h3>Clear Continue watching?</h3>
-            <p className='muted sm'>
-              Every place you are part way through will be forgotten, and those films
-              will start from the beginning again. This cannot be undone.
-            </p>
-            <div className='acts'>
-              <button className='danger' onClick={clearContinue}>Clear it</button>
-              <button className='ghost' onClick={() => setClearAsk(false)}>Cancel</button>
-            </div>
-          </div>
-        </div>
+        <Popup title='Clear Continue watching?' danger confirm='Clear it' onConfirm={clearContinue} onClose={() => setClearAsk(false)}>
+          <p>
+            Every place you are part way through will be forgotten, and those films
+            will start from the beginning again. This cannot be undone.
+          </p>
+        </Popup>
       )}
 
       {/* Asked ONCE per library, before a film crosses a relay. Not a warning dialog:
           browsing already came this way and nobody was asked, because it was kilobytes.
           A film is the first thing worth stopping for, and the answer is remembered. */}
       {relayAsk && (
-        <div className='sheetwrap' onClick={() => setRelayAsk(null)}>
-          <div className='sheet' onClick={(e) => e.stopPropagation()}>
-            <h3>Play over a relay?</h3>
-            <p className='muted sm'>
-              This network will not let your phone reach {relayAsk.libraryName || 'this library'} directly, so
-              the film would come by way of a relay - a middleman that passes it along without being able to
-              see what you are watching. It arrives at a lower quality to keep the relay affordable.
-              {' '}Answered once, and remembered for this library.
-            </p>
-            <div className='acts'>
-              <button
-                onClick={async () => {
-                  const ask = relayAsk
-                  setRelayAsk(null)
-                  try {
-                    await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'allow' })
-                    refreshRelay()
-                    await watch(ask.item)
-                  } catch (e) { setErr(e.message) }
-                }}
-              ><Play size={18} weight='fill' /> Play it</button>
-              <button
-                className='ghost'
-                onClick={async () => {
-                  const ask = relayAsk
-                  setRelayAsk(null)
-                  await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'deny' }).catch(() => {})
-                  refreshRelay()
-                  say('Films from this library will not use a relay')
-                }}
-              >Not over a relay</button>
-            </div>
-          </div>
-        </div>
+        <Popup
+          title='Play over a relay?' cancel='Not over a relay' confirm='Play it' onClose={() => setRelayAsk(null)}
+          onCancel={async () => {
+            const ask = relayAsk
+            setRelayAsk(null)
+            await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'deny' }).catch(() => {})
+            refreshRelay()
+            say('Films from this library will not use a relay')
+          }}
+          onConfirm={async () => {
+            const ask = relayAsk
+            setRelayAsk(null)
+            try {
+              await call('relay.consent.set', { libraryId: ask.libraryId, decision: 'allow' })
+              refreshRelay()
+              await watch(ask.item)
+            } catch (e) { setErr(e.message) }
+          }}
+        >
+          <p>
+            This network will not let your phone reach {relayAsk.libraryName || 'this library'} directly, so
+            the film would come by way of a relay - a middleman that passes it along without being able to
+            see what you are watching. It arrives at a lower quality to keep the relay affordable.
+            {' '}Answered once, and remembered for this library.
+          </p>
+        </Popup>
       )}
 
       {askTitle && (
-        <div className='sheetwrap' onClick={() => setAskTitle(false)}>
-          <div className='sheet' onClick={(e) => e.stopPropagation()}>
+        <Sheet label='Ask for something' onClose={() => setAskTitle(false)}>
             <h3>Ask for something</h3>
             {/* WHO IS BEING ASKED, said out loud. An ask goes to EVERY library this
                 phone is paired with, on purpose - none of them has the film and any
@@ -3765,29 +3705,23 @@ export default function App () {
                 <label><input type='radio' name='kind' value='series' /> Show</label>
               </div>
               <div className='btnrow'>
-                <button type='submit'>Send</button>
                 <button type='button' className='ghost' onClick={() => setAskTitle(false)}>Cancel</button>
+                <button type='submit' className='primary'>Send</button>
               </div>
             </form>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {resumeOffer && (
-        <div className='resumeover' onClick={() => setResumeOffer(null)}>
-          <div className='card' onClick={(e) => e.stopPropagation()}>
-            <h3>Resume at {fmtClock(resumeOffer.positionMs)}?</h3>
-            <div className='btnrow'>
-              <button onClick={() => { const r = resumeOffer; setResumeOffer(null); play(r.item, r.url, r.positionMs) }}>Resume</button>
-              <button className='ghost' onClick={() => { const r = resumeOffer; setResumeOffer(null); play(r.item, r.url, 0) }}>Start Over</button>
-            </div>
-          </div>
-        </div>
+        <Popup
+          title={`Resume at ${fmtClock(resumeOffer.positionMs)}?`} cancel='Start Over' confirm='Resume' onClose={() => setResumeOffer(null)}
+          onCancel={() => { const r = resumeOffer; setResumeOffer(null); play(r.item, r.url, 0) }}
+          onConfirm={() => { const r = resumeOffer; setResumeOffer(null); play(r.item, r.url, r.positionMs) }}
+        />
       )}
 
       {showDisplay && (
-        <div className='sheetwrap' onClick={() => setShowDisplay(false)}>
-          <div className='sheet' onClick={(e) => e.stopPropagation()}>
+        <Sheet label='Display' onClose={() => setShowDisplay(false)}>
             <h1>Display</h1>
             <div className='dispsec'>
               <div className='displabel'>Layout</div>
@@ -3817,15 +3751,14 @@ export default function App () {
               />
             </div>
             <div className='acts'><button className='wide' onClick={() => setShowDisplay(false)}>Done</button></div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {donate && <DonationSheet onClose={() => setDonate(false)} />}
 
       {popup}
 
-      {toast && <div className='toast'>{toast}</div>}
+      {toast && <div className='toast' role='status'>{toast}</div>}
     </div>
   )
 }

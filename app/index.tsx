@@ -8,7 +8,8 @@
 // back on the same ids. Events push the other way as { event, data }.
 
 import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, ActivityIndicator, Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text as PlainText, View, useColorScheme, useWindowDimensions } from 'react-native'
+import type { TextProps } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 // expo-linking, NOT react-native's Linking: on the new architecture the RN
 // module's warm 'url' event never fires, so a pairing link tapped while the
@@ -207,6 +208,10 @@ function FilmStrip ({ left, top, width, height, running }: { left: number, top: 
 const DARK_BG = '#17140f'
 const LIGHT_BG = '#faf6ee'
 
+// Text follows the phone's own size up to 140% (../DESIGN-RULES.md, rule 6).
+const MAX_TEXT = 1.4
+const Text = (props: TextProps) => <PlainText maxFontSizeMultiplier={MAX_TEXT} {...props} />
+
 export default function App () {
   const webref = useRef<WebView>(null)
   const ipcRef = useRef<any>(null)
@@ -336,6 +341,13 @@ export default function App () {
     const set = (on: boolean) => { reader.current = on; setReaderOn(on); if (on) setControlsOn(true) }
     AccessibilityInfo.isScreenReaderEnabled().then(set).catch(() => {})
     const sub = AccessibilityInfo.addEventListener('screenReaderChanged', set)
+    return () => sub.remove()
+  }, [])
+
+  const [lessMotion, setLessMotion] = useState(false)
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setLessMotion).catch(() => {})
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setLessMotion)
     return () => sub.remove()
   }, [])
 
@@ -609,7 +621,7 @@ export default function App () {
   // navigation; only a UI with nowhere left to go lets the system have it.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (playingRef.current) { stopPlayback(); return true }
+      if (playingRef.current) { if (!closeOverRef.current()) stopPlayback(); return true }
       feedWebView('window.__pearBack && window.__pearBack()')
       return true
     })
@@ -767,7 +779,7 @@ export default function App () {
     const running = upNext && left !== null
     bar.stopAnimation()
     bar.setValue(1)
-    if (!running) return
+    if (!running || lessMotion) return
     const anim = Animated.timing(bar, {
       toValue: 0,
       duration: NEXT_SECONDS * 1000,
@@ -776,7 +788,7 @@ export default function App () {
     })
     anim.start()
     return () => anim.stop()
-  }, [upNext, left !== null])
+  }, [upNext, left !== null, lessMotion])
 
   // The time bar's clock: polled only while the controls are actually on
   // screen - a hidden bar does not need a heartbeat.
@@ -811,6 +823,18 @@ export default function App () {
     setControlsOn(true)
     setScrub(null)
   }
+
+  // WHAT IS OPEN OVER THE FILM, closed the way its own Cancel does it. For Back and for a
+  // screen reader's own way out. False when nothing is open.
+  const closeNext = () => { setLeft(null); setUpNext(false); poke() }
+  const closeOver = () => {
+    if (problem) { if (problem.film) stopPlayback(); else { setProblem(null); poke() } } else if (subPicker) setSubPicker(false)
+    else if (upNext && nav?.next) closeNext()
+    else return false
+    return true
+  }
+  const closeOverRef = useRef(closeOver)
+  closeOverRef.current = closeOver
 
   // Asks the UI to get this film going again from where it is.
   const askAgain = (event: string) => {
@@ -1294,6 +1318,11 @@ export default function App () {
     feedWebView(`window.__pearSafeBottom=${JSON.stringify(insets.bottom)};document.documentElement.style.setProperty('--pear-safe-bottom', ${JSON.stringify(insets.bottom + 'px')})`)
   }, [insets.bottom])
 
+  // Text grows with the phone's own setting. `textZoom` is Android's; iPhone takes it from
+  // the page, which also needs the number for what has to grow around the letters.
+  const textSize = Math.round(Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT) * 100)
+  useEffect(() => { feedWebView(`window.__pearText && window.__pearText(${textSize})`) }, [textSize])
+
   // THE OS's ANSWER IS THE AUTHORITY, not the WebView's own prefers-color-scheme: an
   // Android WebView does not reliably track the app's night mode, which is why
   // src/ui/theme.js reads `window.__pearColorScheme` first and only falls back to
@@ -1331,12 +1360,13 @@ export default function App () {
           ref={webref}
           source={{ uri }}
           originWhitelist={['*']}
+          textZoom={textSize}
           onMessage={onMessage}
           // Before the page's first line runs, so its very first paint resolves 'system'
           // against the phone rather than against the WebView's guess. The bottom inset
           // rides along for the same reason - see the effect above for why the page
           // cannot read it itself.
-          injectedJavaScriptBeforeContentLoaded={`window.__pearColorScheme=${JSON.stringify(osScheme)};window.__pearSafeBottom=${JSON.stringify(insets.bottom)};true;`}
+          injectedJavaScriptBeforeContentLoaded={`window.__pearColorScheme=${JSON.stringify(osScheme)};window.__pearTextSize=${textSize};window.__pearSafeBottom=${JSON.stringify(insets.bottom)};true;`}
           // The player IS an HTML5 <video> pointed at the loopback shim, so media
           // must play inline and without a user-gesture fight.
           allowsInlineMediaPlayback
@@ -1407,8 +1437,8 @@ export default function App () {
               // Both edges are the SAME piece of film, so they run together.
               return (
                 <>
-                  <FilmStrip left={pict.left} top={pict.top} width={pict.w} height={stripH} running={isPlaying} />
-                  <FilmStrip left={pict.left} top={pict.top + pict.h - stripH} width={pict.w} height={stripH} running={isPlaying} />
+                  <FilmStrip left={pict.left} top={pict.top} width={pict.w} height={stripH} running={isPlaying && !lessMotion} />
+                  <FilmStrip left={pict.left} top={pict.top + pict.h - stripH} width={pict.w} height={stripH} running={isPlaying && !lessMotion} />
                 </>
               )
             })()}
@@ -1486,14 +1516,14 @@ export default function App () {
                   <Pressable onPress={stopPlayback} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Close the film'>
                     <MaterialIcons name='arrow-back' size={26} color='#efe9df' />
                   </Pressable>
-                  <Text style={styles.title} numberOfLines={1}>{playing.title}</Text>
+                  <Text style={styles.title} numberOfLines={2}>{playing.title}</Text>
                   {playing.canCast && (
                     <Pressable onPress={castFromPlayer} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Play this on a television'>
                       <MaterialIcons name='cast' size={26} color='#efe9df' />
                     </Pressable>
                   )}
                   <Pressable onPress={openTracks} style={styles.ctlBtn} hitSlop={8} accessibilityRole='button' accessibilityLabel='Audio and subtitles'>
-                    <MaterialIcons name='closed-caption' size={26} color={activeSub ? '#e2a13d' : '#efe9df'} />
+                    <MaterialIcons name={activeSub ? 'closed-caption' : 'closed-caption-off'} size={26} color={activeSub ? '#e2a13d' : '#efe9df'} />
                   </Pressable>
                 </View>
 
@@ -1562,23 +1592,19 @@ export default function App () {
               tracks scroll between them. */}
           {subPicker && (
             <Pressable style={styles.subPicker} accessible={false} onPress={() => setSubPicker(false)}>
-              <Pressable style={styles.subCard} accessible={false} onPress={() => {}}>
+              <Pressable style={styles.subCard} accessible={false} onPress={() => {}} onAccessibilityEscape={closeOver}>
                 {audioList.length < 2 && <Text style={styles.subHead} accessibilityRole='header'>Subtitles</Text>}
                 <ScrollView style={styles.subScroll}>
                 {audioList.length > 1 && (
                   <>
                     <Text style={styles.subHead} accessibilityRole='header'>Audio</Text>
                     {audioList.map((r: any, i: number) => (
-                      <Pressable key={'aud' + i} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: r.on }} onPress={() => chooseAudio(r)}>
-                        <Text style={[styles.subTxt, r.on && styles.subOn]}>{r.label}</Text>
-                      </Pressable>
+                      <TrackRow key={'aud' + i} on={r.on} label={r.label} onPress={() => chooseAudio(r)} />
                     ))}
                     <Text style={styles.subHead} accessibilityRole='header'>Subtitles</Text>
                   </>
                 )}
-                <Pressable style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: !activeSub }} onPress={() => chooseSubtitle('off')}>
-                  <Text style={[styles.subTxt, !activeSub && styles.subOn]}>Off</Text>
-                </Pressable>
+                <TrackRow on={!activeSub} label='Off' onPress={() => chooseSubtitle('off')} />
                 {(() => {
                   // Discs label tracks lazily - A New Hope carries TWO picture
                   // tracks both called ENG: the full dialogue and an alien-
@@ -1604,17 +1630,9 @@ export default function App () {
                       // An image track the host can press into the picture. The
                       // choice restarts the film as a burned stream - the label
                       // says so, since a beat of buffering follows the tap.
-                      <Pressable key={t.id} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'burn:' + t.id }} onPress={() => chooseSubtitle('burn', t)}>
-                        <Text style={[styles.subTxt, activeSub === 'burn:' + t.id && styles.subOn]}>
-                          {labelFor(t) + ' (pressed into the picture)'}
-                        </Text>
-                      </Pressable>
+                      <TrackRow key={t.id} on={activeSub === 'burn:' + t.id} label={labelFor(t) + ' (pressed into the picture)'} onPress={() => chooseSubtitle('burn', t)} />
                     ) : (
-                      <Pressable key={t.id} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'ext:' + t.id }} onPress={() => chooseSubtitle('external', t)}>
-                        <Text style={[styles.subTxt, activeSub === 'ext:' + t.id && styles.subOn]}>
-                          {labelFor(t) + (t.external ? '' : ' (in the file)')}
-                        </Text>
-                      </Pressable>
+                      <TrackRow key={t.id} on={activeSub === 'ext:' + t.id} label={labelFor(t) + (t.external ? '' : ' (in the file)')} onPress={() => chooseSubtitle('external', t)} />
                     )
                   ))
                 })()}
@@ -1624,11 +1642,7 @@ export default function App () {
                   let embedded: any[] = []
                   try { embedded = player.availableSubtitleTracks || [] } catch {}
                   return embedded.map((t: any, i: number) => (
-                    <Pressable key={'emb' + i} style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: activeSub === 'emb:' + (t?.id ?? t?.label ?? '') }} onPress={() => chooseSubtitle('embedded', t)}>
-                      <Text style={[styles.subTxt, activeSub === 'emb:' + (t?.id ?? t?.label ?? '') && styles.subOn]}>
-                        {(t.label || t.language || `Track ${i + 1}`) + ' (in the file)'}
-                      </Text>
-                    </Pressable>
+                    <TrackRow key={'emb' + i} on={activeSub === 'emb:' + (t?.id ?? t?.label ?? '')} label={(t.label || t.language || `Track ${i + 1}`) + ' (in the file)'} onPress={() => chooseSubtitle('embedded', t)} />
                   ))
                 })()}
                 {subTracks.length === 0 && (
@@ -1647,17 +1661,17 @@ export default function App () {
               time it runs and why Cancel is the same size as Play now. */}
           {upNext && nav?.next && (
             <View style={styles.nextWrap}>
-              <View style={styles.nextCard}>
+              <View style={styles.nextCard} onAccessibilityEscape={closeOver}>
                 <Text style={styles.nextEyebrow}>PLAYING NEXT</Text>
                 <View style={styles.nextRow}>
                   {!!nav.next.artUrl && (
                     <Image source={{ uri: nav.next.artUrl }} style={styles.nextArt} resizeMode='cover' />
                   )}
                   <View style={styles.nextMeta}>
-                    <Text style={styles.nextTitle} numberOfLines={1}>
+                    <Text style={styles.nextTitle} numberOfLines={2}>
                       {nav.next.seriesTitle || nav.next.title}
                     </Text>
-                    <Text style={styles.nextSub} numberOfLines={1}>
+                    <Text style={styles.nextSub} numberOfLines={2}>
                       {[nav.next.label, nav.next.title].filter(Boolean).join(' - ')}
                     </Text>
                     {!!nav.next.runtime && (
@@ -1670,18 +1684,18 @@ export default function App () {
                 </View>
 
                 <View style={styles.nextActs}>
+                  <Pressable
+                    style={styles.nextGhost}
+                    accessibilityRole='button'
+                    onPress={closeNext}
+                  >
+                    <Text style={styles.nextGhostTxt}>Cancel</Text>
+                  </Pressable>
                   <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={() => navTo('next')}>
                     <MaterialIcons name='play-arrow' size={20} color='#1c1305' />
                     <Text style={styles.nextBtnTxt}>
                       {left === null ? 'Play now' : `Play now (${Math.max(0, left)})`}
                     </Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.nextGhost}
-                    accessibilityRole='button'
-                    onPress={() => { setLeft(null); setUpNext(false); poke() }}
-                  >
-                    <Text style={styles.nextGhostTxt}>Cancel</Text>
                   </Pressable>
                 </View>
 
@@ -1721,23 +1735,23 @@ export default function App () {
           {/* The page's own pop-up, drawn again for the one place that covers it. */}
           {problem && (
             <View style={styles.subPicker}>
-              <View style={styles.probCard} accessibilityRole='alert'>
+              <View style={styles.probCard} accessibilityRole='alert' onAccessibilityEscape={closeOver}>
                 <Text style={styles.probHead} accessibilityRole='header'>{problem.film ? 'This film stopped' : 'That did not work'}</Text>
                 <Text style={styles.probTxt}>{problem.text}</Text>
                 <View style={styles.nextActs}>
                   {problem.film
                     ? (
                       <>
-                        <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={retryFilm}>
-                          <Text style={styles.nextBtnTxt}>Try again</Text>
-                        </Pressable>
                         <Pressable style={styles.nextGhost} accessibilityRole='button' onPress={stopPlayback}>
                           <Text style={styles.nextGhostTxt}>Close film</Text>
+                        </Pressable>
+                        <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={retryFilm}>
+                          <Text style={styles.nextBtnTxt}>Try again</Text>
                         </Pressable>
                       </>
                       )
                     : (
-                      <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={() => { setProblem(null); poke() }}>
+                      <Pressable style={styles.nextBtn} accessibilityRole='button' onPress={closeOver}>
                         <Text style={styles.nextBtnTxt}>OK</Text>
                       </Pressable>
                       )}
@@ -1748,6 +1762,16 @@ export default function App () {
         </View>
       )}
     </View>
+  )
+}
+
+// One track in the list. The tick says it is chosen, as well as the color.
+function TrackRow ({ on, label, onPress }: { on: boolean, label: string, onPress: () => void }) {
+  return (
+    <Pressable style={styles.subRow} accessibilityRole='radio' accessibilityState={{ checked: on }} onPress={onPress}>
+      <Text style={[styles.subTxt, on && styles.subOn]}>{label}</Text>
+      {on && <MaterialIcons name='check' size={20} color='#e2a13d' />}
+    </Pressable>
   )
 }
 
@@ -1796,7 +1820,7 @@ const styles = StyleSheet.create({
   ctlTime: { color: '#efe9df', fontVariant: ['tabular-nums'], fontSize: 12 },
   // The touch target is much taller than the painted track, or a moving thumb
   // is impossible to catch mid-film.
-  seekWrap: { flex: 1, height: 32, justifyContent: 'center' },
+  seekWrap: { flex: 1, height: 44, justifyContent: 'center' },
   seekTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(239,233,223,0.3)', overflow: 'hidden' },
   seekFill: { height: 4, backgroundColor: '#e2a13d' },
   title: { color: '#efe9df', flex: 1 },
@@ -1826,7 +1850,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a1712', borderColor: '#2e2820', borderWidth: 1,
     borderRadius: 14, padding: 16, gap: 12
   },
-  nextEyebrow: { color: '#a2947d', fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
+  nextEyebrow: { color: '#a2947d', fontSize: 12, fontWeight: '700', letterSpacing: 1.2 },
   nextRow: { flexDirection: 'row', gap: 14 },
   nextArt: { width: 74, height: 111, borderRadius: 8, backgroundColor: '#0f0d0a' },
   nextMeta: { flex: 1, gap: 2 },
@@ -1837,19 +1861,19 @@ const styles = StyleSheet.create({
   nextActs: { flexDirection: 'row', gap: 10 },
   nextBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: '#e2a13d', borderRadius: 10, paddingVertical: 11
+    backgroundColor: '#e2a13d', borderRadius: 10, paddingVertical: 11, paddingHorizontal: 8, minHeight: 44
   },
-  nextBtnTxt: { color: '#1c1305', fontWeight: '700' },
+  nextBtnTxt: { color: '#1c1305', fontWeight: '700', textAlign: 'center', flexShrink: 1 },
   nextGhost: {
     flex: 1, alignItems: 'center', justifyContent: 'center',
-    borderColor: '#2e2820', borderWidth: 1, borderRadius: 10, paddingVertical: 11
+    borderColor: '#2e2820', borderWidth: 1, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 8, minHeight: 44
   },
-  nextGhostTxt: { color: '#efe9df', fontWeight: '600' },
+  nextGhostTxt: { color: '#efe9df', fontWeight: '600', textAlign: 'center' },
   nextTrack: { height: 3, borderRadius: 2, backgroundColor: 'rgba(239,233,223,0.18)', overflow: 'hidden' },
   // Full width, emptied by scaling from its LEFT edge - scaleX is about the
   // centre by default, which would shrink the bar towards its middle.
   nextFill: { height: 3, width: '100%', backgroundColor: '#e2a13d', transformOrigin: 'left' },
-  nextAuto: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  nextAuto: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   nextAutoTxt: { color: '#a2947d', fontSize: 13 },
   subCard: {
     backgroundColor: '#1a1712', borderColor: '#2e2820', borderWidth: 1,
@@ -1858,8 +1882,8 @@ const styles = StyleSheet.create({
   },
   subScroll: { flexGrow: 0 },
   subHead: { color: '#efe9df', fontWeight: '700', fontSize: 16, padding: 10 },
-  subRow: { paddingVertical: 12, paddingHorizontal: 10, borderTopWidth: 1, borderTopColor: '#241f18' },
-  subTxt: { color: '#efe9df' },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingVertical: 12, paddingHorizontal: 10, borderTopWidth: 1, borderTopColor: '#241f18' },
+  subTxt: { color: '#efe9df', flex: 1 },
   subOn: { color: '#e2a13d', fontWeight: '700' },
   subNone: { color: '#8f8778', fontSize: 12, padding: 10 }
 })
