@@ -467,7 +467,7 @@ summary { cursor: pointer; padding: .5rem; }
 .shelf-head { font-size: .95rem; font-weight: 600; color: var(--color-text-primary); margin: 0 0 .6rem; }
 .grid-head { font-size: .95rem; font-weight: 600; color: var(--color-text-primary); margin: 0 0 .7rem; }
 .shelf-scroll { position: relative; }
-.shelf-row { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: .35rem; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.shelf-row { display: flex; align-items: flex-start; gap: .7rem; overflow-x: auto; padding-bottom: .35rem; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
 .shelf-row::-webkit-scrollbar { display: none; }
 /* "There is more this way." One at each end, each shown only while there actually is - RecentShelf
    measures both. The gradient ends in the page background so the outermost cover looks cut off
