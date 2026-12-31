@@ -25,6 +25,9 @@ UNIT_NAME=pearcinema-host.service
 # can end this script.
 chmod 4755 "$INSTALL_ROOT/chrome-sandbox" 2>/dev/null || true
 
+# The pearcinema-desktop command. The message below names it.
+ln -sf "$BIN" /usr/bin/pearcinema-desktop || true
+
 # Resolve the human install user. A GUI software centre goes through PackageKit
 # and sets no SUDO_USER; so does an unattended upgrade. In that case we install
 # nothing and say how to do it by hand, rather than guessing at a user.
