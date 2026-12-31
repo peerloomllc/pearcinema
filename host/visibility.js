@@ -19,6 +19,8 @@
 
 const path = require('path')
 
+const { PAGE_MAX } = require('./items')
+
 const OWNER = 'owner'
 
 // A prefix that stands for "the root and everything under it" is rel ''. Any other
@@ -61,8 +63,8 @@ function narrowed (grant) {
 // methods that hand out items are filtered, everything else passes through untouched
 // (art, subtitles, stream bytes are gated by the callers that first resolve the item).
 //
-// `list` asks the adapter to filter with a predicate where it can (the folder adapter
-// filters its in-memory pool before paging, so pages stay full), and filters the result
+// `list` and `search` ask the adapter to filter with a predicate where it can (before it
+// cuts the answer to size, so what is left stays full), and filter the result
 // again regardless - an adapter that ignores the predicate is still correct, only its
 // pages come back shorter.
 function viewOf (adapter, grant) {
@@ -92,21 +94,31 @@ function viewOf (adapter, grant) {
   }
   view.search = async (args = {}) => {
     await roots()
-    const out = await adapter.search(args)
+    const out = await adapter.search({ ...args, visible: see })
     return { ...out, items: (out?.items || []).filter(see) }
   }
   // Counts come from what is visible, not from the disk. Cheap for the folder adapter
   // (in-memory pools); a server source pays a few list calls, on an owner-rare path.
+  const all = async (args) => {
+    const rows = []
+    let cursor = 0
+    do {
+      const page = await view.list({ ...args, limit: PAGE_MAX, cursor })
+      rows.push(...page.items)
+      cursor = page.cursor
+    } while (cursor)
+    return rows
+  }
   view.stats = async () => {
     const base = await adapter.stats()
-    const movies = (await view.list({ type: 'movies', limit: 100000 })).items.length
-    const seriesRows = (await view.list({ type: 'series', limit: 100000 })).items
+    const movies = (await all({ type: 'movies' })).length
+    const seriesRows = await all({ type: 'series' })
     let seasons = 0
     let episodes = 0
     for (const s of seriesRows) {
-      const ss = (await view.list({ type: 'seasons', seriesId: s.id, limit: 100000 })).items
+      const ss = await all({ type: 'seasons', seriesId: s.id })
       seasons += ss.length
-      for (const season of ss) episodes += (await view.list({ type: 'episodes', seasonId: season.id, limit: 100000 })).items.length
+      for (const season of ss) episodes += (await all({ type: 'episodes', seasonId: season.id })).length
     }
     return { ...base, movies, series: seriesRows.length, seasons, episodes, narrowed: true }
   }

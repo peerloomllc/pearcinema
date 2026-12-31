@@ -419,6 +419,14 @@ test('search covers films, shows and episodes in one call, and drops the rest', 
   assert.deepEqual((await a.search({ q: '' })).items, [])
 })
 
+test('search for somebody with some folders looks through every match', async () => {
+  const many = Array.from({ length: 1200 }, (_, i) => Object.assign({}, METROPOLIS, { Id: 'jf-' + i, Name: 'Film ' + i }))
+  const { a, calls } = adapter({ items: many })
+  const res = await a.search({ q: 'film', limit: 50, visible: (i) => i.title === 'Film 1150' })
+  assert.deepEqual(res.items.map(i => i.title), ['Film 1150'])
+  assert.equal(calls.filter(c => c.path === '/Items').length, 3)
+})
+
 // --- subtitles --------------------------------------------------------------
 
 test('SUBTITLES ARE LISTED HONESTLY: PGS shows up, marked unplayable, with a reason', async () => {

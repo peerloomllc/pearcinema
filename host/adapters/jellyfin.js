@@ -492,27 +492,41 @@ class JellyfinAdapter {
     return mapped
   }
 
-  async search ({ q = '', limit = 50 } = {}) {
+  async search ({ q = '', limit = 50, visible = null } = {}) {
     if (!q) return { items: [] }
 
     // ONE call for every kind. /Search/Hints is the other option and it is worse for
     // us: it answers a flattened "hint" shape with no MediaSources, so every film it
     // returned would need a second fetch before it could be played.
-    const body = await this._call('/Items', {
+    const ask = (from, size) => this._call('/Items', {
       userId: this.userId,
       searchTerm: q,
       IncludeItemTypes: 'Movie,Series,Episode',
       Recursive: true,
       Fields: LEAF_FIELDS,
-      Limit: Math.min(items.PAGE_MAX, Number(limit) * 3 || 150)
+      StartIndex: from,
+      Limit: size
     })
+    const found = []
+    if (visible) {
+      // Jellyfin does not know who may see what, so every match is looked at here.
+      let total = 1
+      while (found.length < total) {
+        const body = await ask(found.length, items.PAGE_MAX)
+        if (!body.Items?.length) break
+        found.push(...body.Items)
+        total = body.TotalRecordCount ?? 0
+      }
+    } else {
+      found.push(...((await ask(0, Math.min(items.PAGE_MAX, Number(limit) * 3 || 150))).Items || []))
+    }
 
     // RANKED HERE TOO, on what the server sent back. Jellyfin's own order is its
     // business and it is not ours - the same query should put the same thing first
     // whichever source is behind it, or "search" means two different things depending
     // on how somebody happens to store their films. See items.searchItems.
-    const mapped = (body.Items || []).map(i => this._map(i)).filter(Boolean)
-    return { items: items.searchItems(mapped, q, limit) }
+    const mapped = found.map(i => this._map(i)).filter(Boolean)
+    return { items: items.searchItems(visible ? mapped.filter(visible) : mapped, q, limit) }
   }
 
   async art ({ artId, size } = {}) {
