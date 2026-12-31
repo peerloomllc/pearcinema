@@ -1,6 +1,6 @@
 # The official Umbrel App Store submission
 
-These three files are what a pull request to
+These four files are what a pull request to
 [getumbrel/umbrel-apps](https://github.com/getumbrel/umbrel-apps) contains, in a
 directory named `pearcinema/`. They are NOT the community store listing - that is
 `umbrel/` one level up, and the two differ in ways the store's own linter enforces.
