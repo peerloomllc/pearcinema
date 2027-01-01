@@ -928,15 +928,7 @@ fi
 #
 # Left BEHIND rather than in front of that guard on purpose: this only writes
 # umbrel/, and build-image.sh still decides whether the store copy may move.
-#
-# BOTH LISTINGS, not just the community one. `umbrel/official/umbrel-app.yml` is the
-# getumbrel/umbrel-apps submission and a second copy of the same version line;
-# test/official-store.test.js fails the moment the two disagree. host/build-image.sh
-# already copies the version across, but only when the HOST IMAGE is rebuilt, and a
-# release that changes the app alone does not rebuild it - which is exactly what
-# happened on 2026-09-09: the community listing went to 1.1.4, the official one stayed
-# at 1.1.3 and the verify gate failed after the release had started.
-for _UMB_REL in "${UMBREL_DIR:-umbrel}/umbrel-app.yml" "${UMBREL_DIR:-umbrel}/official/umbrel-app.yml"; do
+for _UMB_REL in "${UMBREL_DIR:-umbrel}/umbrel-app.yml"; do
   _UMB="$REPO_ROOT/$_UMB_REL"
   [ -f "$_UMB" ] || continue
   _UMB_NOW=$(grep -m1 -E '^version:' "$_UMB" | sed -E 's|^version: *"?([^"]*)"?|\1|')
@@ -1778,10 +1770,6 @@ _bump_paths=(
   "$(dirname "$(dirname "$XCODE_PROJECT")")/${APP_NAME}/Info.plist"
   "${UMBREL_DIR:-umbrel}/umbrel-app.yml"
   "${UMBREL_DIR:-umbrel}/docker-compose.yml"
-  # The official-store submission carries the same version and the same image, and the
-  # block above stamps it. Committing one and not the other is how they drift.
-  "${UMBREL_DIR:-umbrel}/official/umbrel-app.yml"
-  "${UMBREL_DIR:-umbrel}/official/docker-compose.yml"
   # README.md names the host image in its `docker run` one-liner, and
   # host/build-image.sh rewrites it to the tag it just pushed. It was never on this
   # list, so every release left that edit sitting uncommitted and the README kept

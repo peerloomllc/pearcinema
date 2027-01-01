@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.pearcinema",
-      "versionCode": 1001018,
+      "versionCode": 1001019,
       "permissions": [
         "CAMERA",
         "INTERNET",
