@@ -953,18 +953,15 @@ for _UMB_REL in "${UMBREL_DIR:-umbrel}/umbrel-app.yml" "${UMBREL_DIR:-umbrel}/of
   fi
 done
 
-# Derive APP_VERSION_CODE from the version string for Gradle.
+# APP_VERSION_CODE for Gradle, the number app.json just got. NOT worked out from the
+# version again: Google Play has had 1.1.7 as 1001017, so the 1001008 that "1.1.8" gives
+# went backwards there, and 1.1.8 could not be uploaded (2027-01-01).
 #
 # android/ is GENERATED here (/android/ is in .gitignore, per suite rule 5), and
 # step 2 only prebuilds it when it is absent - so on the normal path build.gradle
 # is whatever the last prebuild wrote, not something regenerated from the app.json
-# rewritten just above. build.gradle reads both values from the environment, via
-# plugins/with-android-version-from-env.js. Exporting them is what makes the APK
-# carry $APP_VERSION either way: a stale generated tree and a fresh one produce
-# the same numbers, which is the point of reading them from the environment
-# rather than baking them in at prebuild time.
-IFS='.' read -r _vmaj _vmin _vpat <<< "$APP_VERSION"
-APP_VERSION_CODE=$(( _vmaj * 1000000 + _vmin * 1000 + _vpat ))
+# rewritten just above. The sync below writes both values into it.
+APP_VERSION_CODE=$(node -p "require('./app.json').expo.android.versionCode")
 export APP_VERSION APP_VERSION_CODE
 
 # Sync the iOS version into project.pbxproj so xcodebuild picks up the right
