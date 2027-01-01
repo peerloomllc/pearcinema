@@ -16,7 +16,7 @@ services:
   # umbrelOS fills with the app password shown next to PearCinema in the app list.
   # The host refuses to start on a non-loopback bind without it.
   app:
-    image: ghcr.io/peerloomllc/pearcinema-host:0.1.11@sha256:6e2fff6476f0825281f8f397bd6ae0f6898f41cb3ba7166ce96ce971a084dbee
+    image: ghcr.io/peerloomllc/pearcinema-host:0.1.12@sha256:9e4ee89229a74842f25cb88ffdd4ad980f44be7868ba4134430cc8136f600aec
     restart: on-failure
     stop_grace_period: 1m
     network_mode: host

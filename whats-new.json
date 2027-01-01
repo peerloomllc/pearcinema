@@ -1,5 +1,39 @@
 [
   {
+    "version": "1.1.8",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Choose the audio language of a film while you watch.",
+          "After a dropped connection the film goes on at the same place by itself."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Update PearCinema on the computer with your films too. Several of these changes are in both parts.",
+          "Guests can watch, but no longer download.",
+          "When a film can't play, PearCinema says why.",
+          "Subtitles inside a film load much faster.",
+          "Text is easier to read, buttons are larger, and PearCinema follows your phone's text size.",
+          "Removing a library asks first. A pairing link asks before it adds a library.",
+          "Your libraries are no longer copied into iCloud or Google backups. On a new phone, pair again.",
+          "The computer app has a \"Start at login\" tick box. On a Mac it now needs macOS 13 or newer."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "The film server keeps running when a disk is full or a connection breaks.",
+          "The screen no longer stays empty after PearCinema was in the background for a while.",
+          "Phones on the same Wi-Fi connect without a long wait.",
+          "Linux: PearCinema opens on Ubuntu 24.04, as .deb and as AppImage."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.1.7",
     "sections": [
       {

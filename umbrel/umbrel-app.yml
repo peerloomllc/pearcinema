@@ -10,7 +10,7 @@ name: PearCinema
 icon: https://peerloomllc.com/assets/icon-pearcinema.svg
 tagline: Your films and shows, playable anywhere - and shareable with family
 category: media
-version: "1.1.7"
+version: "1.1.8"
 port: 8751
 description: >-
   Watch the films and shows on your Umbrel from anywhere, without exposing your
@@ -93,9 +93,22 @@ gallery:
   - https://peerloomllc.com/assets/gallery-pearcinema-3.jpg
 releaseNotes: |-
   New features
-  - After an update, PearCinema now shows you what's new. You can read it again any time under About.
+  - Choose the audio language of a film while you watch.
+  - After a dropped connection the film goes on at the same place by itself.
   Improvements
-  - On iPhone, PearCinema now goes to sleep when you leave it, so iOS no longer closes it after half a minute. A film you stopped is still there when you come back, and your library reconnects by itself.
+  - Update PearCinema on the computer with your films too. Several of these changes are in both parts.
+  - Guests can watch, but no longer download.
+  - When a film can't play, PearCinema says why.
+  - Subtitles inside a film load much faster.
+  - Text is easier to read, buttons are larger, and PearCinema follows your phone's text size.
+  - Removing a library asks first. A pairing link asks before it adds a library.
+  - Your libraries are no longer copied into iCloud or Google backups. On a new phone, pair again.
+  - The computer app has a "Start at login" tick box. On a Mac it now needs macOS 13 or newer.
+  Bug fixes
+  - The film server keeps running when a disk is full or a connection breaks.
+  - The screen no longer stays empty after PearCinema was in the background for a while.
+  - Phones on the same Wi-Fi connect without a long wait.
+  - Linux: PearCinema opens on Ubuntu 24.04, as .deb and as AppImage.
 path: ""
 defaultUsername: ""
 # umbrelOS replaces defaultPassword with the derived value when this is set - it is

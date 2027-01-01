@@ -45,7 +45,7 @@ of one library on a machine would corrupt each other.
 ### With Docker
 
 ```
-docker run -d --name pearcinema-host --restart unless-stopped --network host --security-opt no-new-privileges:true --cap-drop ALL --cap-add DAC_OVERRIDE --device /dev/dri:/dev/dri -e PEARCINEMA_HTTP_HOST=0.0.0.0 -e PEARCINEMA_PASSWORD=choose-one -e PEARCINEMA_DATA=/data -e "PEARCINEMA_FOLDERS=/library/Movies:/library/TV Shows" -v /path/to/pearcinema-data:/data --mount "type=bind,source=/path/to/media,target=/library,bind-propagation=rslave,readonly" ghcr.io/peerloomllc/pearcinema-host:0.1.11
+docker run -d --name pearcinema-host --restart unless-stopped --network host --security-opt no-new-privileges:true --cap-drop ALL --cap-add DAC_OVERRIDE --device /dev/dri:/dev/dri -e PEARCINEMA_HTTP_HOST=0.0.0.0 -e PEARCINEMA_PASSWORD=choose-one -e PEARCINEMA_DATA=/data -e "PEARCINEMA_FOLDERS=/library/Movies:/library/TV Shows" -v /path/to/pearcinema-data:/data --mount "type=bind,source=/path/to/media,target=/library,bind-propagation=rslave,readonly" ghcr.io/peerloomllc/pearcinema-host:0.1.12
 ```
 
 This gives PearCinema your films to read and nothing more. If you want to save film
