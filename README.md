@@ -100,10 +100,11 @@ so a laptop can serve a library without a terminal. See `desktop/README.md`.
 
 ## Getting the app
 
-**Android**: install it from [Zapstore](https://zapstore.dev/apps/com.pearcinema), or
-take the `.apk` from the [latest release](https://github.com/peerloomllc/pearcinema/releases/latest).
+**Android**: install it from [Google Play](https://play.google.com/store/apps/details?id=com.pearcinema) or
+[Zapstore](https://zapstore.dev/apps/com.pearcinema), or take the `.apk` from the [latest release](https://github.com/peerloomllc/pearcinema/releases/latest).
 
-**iPhone**: with Apple review. **Google Play**: on the way.
+**iPhone**: install it from the
+[App Store](https://apps.apple.com/us/app/pearcinema-self-hosted-video/id6805989746).
 
 **A browser**: no app needed at all. The dashboard at `http://localhost:8751` plays the
 library itself, on the machine or across the house.
@@ -202,11 +203,9 @@ into the app, and yours is the one that gets used.
 
 ## Status
 
-**Released, on one store of three.** 1.1.0 is on
-[Zapstore](https://zapstore.dev/apps/com.pearcinema) and on
-[GitHub](https://github.com/peerloomllc/pearcinema/releases/latest) with the Android app
-and desktop installers for Linux, Windows and macOS. The iPhone build is with Apple
-review; Google Play is on the way.
+**Released.** The phone app is on Google Play, the App Store and Zapstore, and
+[GitHub](https://github.com/peerloomllc/pearcinema/releases/latest) has the Android app
+and desktop installers for Linux, Windows and macOS.
 
 The server runs a real 3,000-item library on a real Umbrel; there are Android, iOS and
 desktop clients, a browser player, casting, downloads for offline, subtitles, multiple
