@@ -225,6 +225,14 @@ test('THE HOST IMAGE VERSION IS DECIDED IN ONE PLACE, not two that disagree', ()
     'no call site falls back to the app version for the host image tag')
 })
 
+test('the Android files get the number app.json has, not one worked out again', () => {
+  // Google Play had 1.1.7 as 1001017, app.json went on to 1001018, and the 1.1.8 files were
+  // built with 1001008. Google Play could not take them.
+  const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'release.sh'), 'utf8')
+  const set = script.match(/^\s*(export )?APP_VERSION_CODE=.*$/gm)
+  assert.deepEqual(set, [`APP_VERSION_CODE=$(node -p "require('./app.json').expo.android.versionCode")`])
+})
+
 test('THE EXPORT COMPLIANCE ANSWER IS IN THE BUILD, not asked at every upload', () => {
   // Apple asks whether the app uses non-exempt encryption for EVERY build uploaded, and
   // a build sits unsubmittable until somebody notices the question. The answer belongs in
