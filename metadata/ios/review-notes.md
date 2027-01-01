@@ -43,9 +43,9 @@ There are exactly three sources of video in this app, and no fourth:
    showing them a pairing code.
 3. The four public-domain films bundled in the app.
 
-The app has no catalogue, no search outside a library it is paired with, no field for
-entering an address of any kind and no connection to any streaming service or public
-index. It cannot reach YouTube or any other third-party service, and no code in it fetches
+The app has no catalogue, no search outside a library it is paired with, no field for a
+web or video address (only for a pairing link and a relay key) and no connection to any
+streaming service or public index. It cannot reach YouTube or any other third-party service, and no code in it fetches
 media from anywhere but a paired host. It is MIT licensed and readable in full at
 https://github.com/peerloomllc/pearcinema
 
