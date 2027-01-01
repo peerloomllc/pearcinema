@@ -72,6 +72,9 @@ test('every system right is dropped but the one that opens an existing data fold
 test('the start rule travels to the store with the compose file', () => {
   const sync = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'sync-umbrel-store.sh'), 'utf8')
   assert.match(sync, /for f in .*exports\.sh/)
+  // The one a release runs.
+  const release = fs.readFileSync(path.join(__dirname, '..', 'host', 'build-image.sh'), 'utf8')
+  assert.match(release, /cp .*umbrel\/exports\.sh .*"\$DEST\/"/)
 })
 
 test('THE PASSWORD COMES FROM deterministicPassword, not from a token nobody substitutes', () => {

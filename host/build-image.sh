@@ -236,7 +236,7 @@ if [ "$PUSH" = "--push" ]; then
       echo "   user an update that goes backwards. Fix umbrel/umbrel-app.yml first."
     else
       mkdir -p "$DEST"
-      cp umbrel/umbrel-app.yml umbrel/docker-compose.yml umbrel/icon.svg "$DEST/"
+      cp umbrel/umbrel-app.yml umbrel/docker-compose.yml umbrel/exports.sh umbrel/icon.svg "$DEST/"
       # A HOST-ONLY FIX SHIPS TO NOBODY, said out loud rather than discovered by a
       # user who never got an update: umbrelOS keys "update available" off
       # `version:`, so a new image under an unchanged listing version reaches no
