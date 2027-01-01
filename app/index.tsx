@@ -8,7 +8,7 @@
 // back on the same ids. Events push the other way as { event, data }.
 
 import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, ActivityIndicator, Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StyleSheet, Text as PlainText, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, Animated, AppState, BackHandler, Easing, Image, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StatusBar, StyleSheet, Text as PlainText, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { TextProps } from 'react-native'
 import { MaterialIcons } from '@expo/vector-icons'
 // expo-linking, NOT react-native's Linking: on the new architecture the RN
@@ -1346,6 +1346,7 @@ export default function App () {
   // the shell keeps the page out from under it the way it already did for the top.
   return (
     <View style={[styles.root, { backgroundColor: shellBg }]}>
+      <StatusBar barStyle={shellBg === LIGHT_BG && !playing ? 'dark-content' : 'light-content'} />
       {!uri && bootErr && (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <Text style={{ color: shellBg === '#ffffff' ? '#111111' : '#f4f4f5', fontSize: 16, fontWeight: '600', marginBottom: 8 }}>
