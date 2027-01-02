@@ -106,6 +106,13 @@ test('A SILENT FILM IS RETRIED WITHOUT ITS SOUND CODEC, and the whole session de
   assert.match(capsFor, /caps\.withoutAudio\(/)
 })
 
+test('A REFUSED H.264 FILE DOES NOT PENALIZE EVERY H.264 COPY IN THE MERGED LIBRARY', () => {
+  const at = src.indexOf('function copyRank ()')
+  assert.ok(at > 0)
+  const body = src.slice(at, at + 400)
+  assert.match(body, /codec !== 'h264' && \[\.\.\.refusedVideo\.values\(\)\]\.includes\(codec\)/)
+})
+
 test('THE PICKER LEARNS WHICH ROKU IS WAITING ON ITS CHANNEL, from every library', () => {
   const body = method('cast.list')
   assert.match(body, /needsChannel: \[\]/, 'the merged answer has the list')

@@ -121,6 +121,19 @@ test('without() removes the codec the decoder just refused, aliases included', (
   assert.ok(declared.videoCodecs.includes('hevc'))
 })
 
+test('without() keeps H.264 declared and sets videoRefused for that file instead', () => {
+  const declared = caps.fromProbe(capablePhone)
+  for (const name of ['h264', 'avc', 'avc1', 'x264']) {
+    const out = caps.without(declared, name)
+    assert.ok(out.videoCodecs.includes('h264'), name + ' keeps h264 declared')
+    assert.strictEqual(out.videoRefused, true, name + ' marks the file refused')
+    assert.strictEqual(declared.videoRefused, undefined, 'never mutates the input')
+  }
+  const h264Film = { container: 'matroska', videoCodec: 'h264', audioCodec: 'aac' }
+  assert.strictEqual(decide(h264Film, caps.without(declared, 'h264'), { transcode: true }).mode, 'transcode')
+  assert.strictEqual(decide(h264Film, caps.without(declared, 'h264'), { transcode: false }).mode, 'refuse')
+})
+
 // --- the cross-checks: these declarations through the host's own decide() ----
 
 // Blade, verbatim off the real library: the HEVC film the TCL's chip refused.

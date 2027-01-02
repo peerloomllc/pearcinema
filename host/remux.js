@@ -194,6 +194,23 @@ function decide (media, client = {}, opts = {}) {
     }
   }
 
+  // A device that failed on this exact file (for example H.264 4:4:4 or 10-bit)
+  // keeps H.264 in videoCodecs and sets videoRefused for this item only.
+  if (client.videoRefused) {
+    const audioOkRefused = !a || (audioPlayable(a) && MP4_AUDIO.has(a))
+    if (opts.transcode && videos.has('h264')) {
+      return {
+        mode: 'transcode',
+        reason: 'this client could not decode this file as it is, so the picture is converted to H.264 on the host\'s video hardware',
+        audio: audioOkRefused ? 'copy' : AUDIO_FALLBACK.codec
+      }
+    }
+    return {
+      mode: 'refuse',
+      reason: 'this client could not decode this file, and repackaging cannot change the picture'
+    }
+  }
+
   if (containerOk && (!v || videos.has(v)) && (!a || audioPlayable(a))) {
     return { mode: 'direct', reason: 'the client can open this file as it is' }
   }

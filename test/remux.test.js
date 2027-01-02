@@ -416,3 +416,22 @@ test('an unknown channel count is not treated as too many', (t) => {
   const roku = { containers: ['mp4', 'matroska'], videoCodecs: ['h264'], audioCodecs: ['aac'], maxAudioChannels: 2 }
   assert.equal(remux.decide({ container: 'matroska', videoCodec: 'h264', audioCodec: 'aac' }, roku).mode, 'direct')
 })
+
+test('videoRefused converts an H.264 file when hardware is available and refuses without it', () => {
+  const film = { container: 'matroska', videoCodec: 'h264', audioCodec: 'aac' }
+  const dtsFilm = { container: 'matroska', videoCodec: 'h264', audioCodec: 'dts' }
+  const refused = { ...ANDROID, videoRefused: true }
+
+  const v = remux.decide(film, refused, { transcode: true })
+  assert.equal(v.mode, 'transcode')
+  assert.equal(v.audio, 'copy')
+
+  const rebuilt = remux.decide(dtsFilm, refused, { transcode: true })
+  assert.equal(rebuilt.mode, 'transcode')
+  assert.equal(rebuilt.audio, 'aac')
+
+  assert.equal(remux.decide(film, refused, { transcode: false }).mode, 'refuse')
+
+  const noH264 = { ...refused, videoCodecs: ['hevc'] }
+  assert.equal(remux.decide(film, noH264, { transcode: true }).mode, 'refuse')
+})

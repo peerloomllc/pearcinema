@@ -961,7 +961,7 @@ function copyRank () {
     const codec = String(copy.videoCodec || '').toLowerCase()
     if (!codec) return 0
     const declared = (capabilities.videoCodecs || []).includes(codec)
-    const refused = [...refusedVideo.values()].includes(codec)
+    const refused = codec !== 'h264' && [...refusedVideo.values()].includes(codec)
     return declared && !refused ? 1 : 0
   }
 }

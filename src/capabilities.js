@@ -186,6 +186,10 @@ const AUDIO_ALIAS = {
 function without (caps, videoCodec) {
   const norm = String(videoCodec || '').toLowerCase().replace(/\s+/g, '')
   const bad = VIDEO_ALIAS[norm] || norm
+  // Keep H.264 declared when one file fails (for example 4:4:4 or 10-bit H.264):
+  // the host only converts to H.264 for a device that claims it, so videoRefused
+  // marks this item instead of dropping the whole codec.
+  if (bad === 'h264') return { ...caps, videoRefused: true }
   return {
     ...caps,
     videoCodecs: (caps.videoCodecs || []).filter((c) => c !== bad)
